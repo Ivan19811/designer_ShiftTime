@@ -1,3 +1,4 @@
+import {fetchCrmAccess01677,canOpen01677,renderMenu01677} from './crm-access-01677.js';
 // frontend/js/router.js
 
 // ------------------- БАЗОВІ імпорти -------------------
@@ -6,6 +7,7 @@ import { clearWidgetHeader } from './load-header-widget.js';
 import { initConfig } from '../widgets/config-kv/config-kv.js';
 
 let currentPage = null;
+let accessSequence01677=0;
 
 // 00089 — SPA використовує постійний #main-content як внутрішній скрол-контейнер.
 // Під час переходу між сторінками browser не скидає його scrollTop автоматично,
@@ -84,13 +86,25 @@ function activateInlineScripts(scope) {
 
 // ------------------- Основний лоадер сторінок -------------------
 export async function loadPage(pageName) {
+  const seq=++accessSequence01677;
+  let policy=null;try{policy=await fetchCrmAccess01677();}catch(e){console.warn('[CRM access]',e.message);}
+  if(seq!==accessSequence01677)return;
+  renderMenu01677(policy);
+  if(policy?.scopeRole!=='owner'&&pageName==='dashboard'&&!location.hash&&!canOpen01677(policy,pageName)){const first=[...document.querySelectorAll('a.menu-item[data-page]')].find(a=>canOpen01677(policy,a.dataset.page));if(first){location.hash=first.dataset.page;return;}}
+  if(!canOpen01677(policy,pageName)){
+    currentPage=null;clearWidgetHeader();const target=document.getElementById('main-content');if(target)target.textContent='Немає доступу до цієї сторінки CRM або сервер дозволів недоступний.';return;
+  }
+  if(policy.scopeRole!=='owner'){
+    // Never load a legacy data widget with merely a page permission. Test visibility with a safe placeholder.
+    currentPage=null;const target=document.getElementById('main-content');if(target){target.replaceChildren();const h=document.createElement('h2');h.className='p-4 text-xl';h.textContent=(Array.from(document.querySelectorAll('a.menu-item[data-page]')).find(a=>a.dataset.page===pageName)?.textContent.trim()||'CRM')+' — доступ надано';const info=document.createElement('p');info.className='px-4';info.textContent='Тестовий режим: реальні дані та операції CRM ще не підключені до серверної перевірки прав.';target.append(h,info);}clearWidgetHeader();return;
+  }
   if (pageName === currentPage) return;
 
   // Скидаємо позицію попередньої сторінки ДО заміни її HTML.
   resetRouteScrollPosition();
   currentPage = pageName;
 
-  try { await initConfig(); } catch (e) { console.warn('[CONFIG] init failed:', e); }
+  if(policy?.scopeRole==='owner')try { await initConfig(); } catch (e) { console.warn('[CONFIG] init failed:', e); }
 
   const container = document.getElementById('main-content');
   if (!container) { console.warn('[router] #main-content не знайдено'); return; }
@@ -275,7 +289,7 @@ if (pageName === 'managers') {
 // ------------------- Роутінг -------------------
 export async function initRouting() {
   try { history.scrollRestoration = 'manual'; } catch (_) {}
-  try { await initConfig(); } catch (e) { console.warn('[CONFIG] init failed:', e); }
+  renderMenu01677(null);
 
   // Делегування кліків по меню (мають атрибут data-page)
   document.addEventListener('click', (e) => {
@@ -283,8 +297,7 @@ export async function initRouting() {
     if (!a) return;
     e.preventDefault();
     const page = a.dataset.page;
-    location.hash = page;
-    loadPage(page);
+    if(location.hash==='#'+page)loadPage(page);else location.hash=page;
   });
 
   function currentPageFromHash() {
@@ -296,9 +309,7 @@ export async function initRouting() {
 
   loadPage(currentPageFromHash());
   window.addEventListener('hashchange', () => loadPage(currentPageFromHash()));
+  window.addEventListener('st:crm-auth-changed-01581',()=>loadPage(currentPageFromHash()));
 
-  // глобальний AUTH (якщо потрібен)
-  import('../widgets/admin/auth.js')
-    .then(m => m.initAuth?.({ headerTargets: { loginBtn: 'global-login-btn', badgeEl: 'global-user-badge' } }))
-    .catch(err => console.error('[auth] init failed:', err));
+
 }

@@ -30,6 +30,9 @@ export const ACCESS_PERMISSIONS_01597=Object.freeze([
   define('builder.media','view'),define('builder.media','upload'),define('builder.media','delete'),
   define('builder.seo','view'),define('builder.seo','edit'),
   define('builder.ai','view'),define('builder.ai','configure'),
+  // 01677: separate CRM page permissions; never reuse shop data grants.
+  define('crm.page','enter'),
+  ...["dashboard", "nova-poshta", "all-orders", "messages", "products", "clients", "finance-widget", "analytics", "admin", "managers", "users", "settings", "config-kv", "settings-template", "telephony", "ads", "builder", "competitors", "chatbot"].map(action=>define('crm.page',action.replaceAll('-','_'))),
   define('crm.contacts','view'),define('crm.contacts','edit'),define('crm.contacts','export'),
   define('crm.messages','view'),define('crm.messages','reply'),define('crm.messages','manage'),
   define('shop.notifications','view'),define('shop.notifications','manage'),
@@ -57,6 +60,9 @@ export const ACCESS_PERMISSIONS_01597=Object.freeze([
 ]);
 export const ACCESS_SCOPE_KINDS_01597=Object.freeze(['store','site']);
 const known=new Set(ACCESS_PERMISSIONS_01597.map(p=>p.code));
+export const CRM_PERMISSIONS_01677=Object.freeze(ACCESS_PERMISSIONS_01597.filter(p=>p.group==='crm.page').map(p=>p.code));
+export function normalizeCrmPermissions01677(value){const list=normalizeAccessPermissions01597(value);if(list.some(p=>!CRM_PERMISSIONS_01677.includes(p)))throw err('ST_CRM_PERMISSION_INVALID_01677');return list;}
+export function normalizeSharedRoleInput01677(data){const role=normalizeAccessRoleInput01597(data);if(role.permissions.some(p=>CRM_PERMISSIONS_01677.includes(p)))throw err('ST_CRM_USE_ACCESS_CENTER_01677');return role;}
 const clean=v=>String(v??'').trim();
 const err=(code,statusCode=400)=>Object.assign(new Error(code),{code,statusCode});
 export function normalizeAccessPermissions01597(value){

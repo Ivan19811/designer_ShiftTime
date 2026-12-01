@@ -130,7 +130,7 @@ export async function assertSiteOnlyBoundary01613C(scope,userId,parts,{run=defau
  if(!scope?.accountId||!scope.storeId||!clean(userId)||scope.role==='owner')return;
  const isSite=['sites','site-revisions'].includes(parts?.[2]);
  // Self-scoped session/permission reads are required to render a delegated editor.
- const selfRead=method==='GET'&&parts?.length===4&&((parts[2]==='access'&&['my-navigation','my-permissions'].includes(parts[3]))||(parts[2]==='auth'&&parts[3]==='session'));
+ const selfRead=method==='GET'&&parts?.length===4&&((parts[2]==='access'&&['my-navigation','my-permissions','my-crm-permissions'].includes(parts[3]))||(parts[2]==='auth'&&parts[3]==='session'));
  const isCollab=parts?.[2]==='collaboration'&&parts?.[3]==='accept';
  if(isSite||isCollab||selfRead)return;
  const marked=await run(c=>c.query(`SELECT 1 FROM platform_site_collaboration_only_01613c WHERE account_id=$1 AND store_id=$2 AND user_id=$3`,[scope.accountId,scope.storeId,userId]));

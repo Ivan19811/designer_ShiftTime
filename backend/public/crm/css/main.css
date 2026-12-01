@@ -213,3 +213,5 @@ header, .app-header, #main-header { position:relative; z-index:10000; }
 #global-sync-now{
   display: none;
 }
+/* 01677: explicit permission visibility */
+a.menu-item[data-page][hidden]{display:none!important;}

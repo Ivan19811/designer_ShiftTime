@@ -537,6 +537,10 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     return sendJson(res,200,await accessPolicyService01597.myNavigation01599(scope,session.userId),{'cache-control':'private, no-store'});
   }
   // 01597 · Self-only projected custom grants. Never accepts a client-supplied actor ID.
+  if(p[2]==='access'&&p[3]==='my-crm-permissions'&&p.length===4){
+    if(req.method!=='GET')return sendJson(res,405,{error:'ST_CRM_ACCESS_METHOD_01677',requestId:rid});
+    return sendJson(res,200,await accessPolicyService01597.myCrmAccess01677(scope,session.userId),{'cache-control':'private, no-store'});
+  }
   if(p[2]==='access'&&p[3]==='my-permissions'&&p.length===4){
     if(req.method!=='GET')return sendJson(res,405,{error:'ST_ACCESS_METHOD_DENIED_01597',requestId:rid});
     const u=new URL(req.url,'http://localhost');
@@ -994,6 +998,10 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
         if(req.method==='POST'&&p[5]==='replace'&&p.length===6)return sendJson(res,200,await testWorkerRoleService01603.replace(scope,session.userId,await readJson(req,{limit:4096})));
       }
       if(req.method==='GET'&&action==='history'&&p.length===5)return sendJson(res,200,await listAccessHistory01605C(scope,Object.fromEntries(u.searchParams.entries())),{'cache-control':'private, no-store'});
+      if(action==='crm'&&id&&p.length===6){
+        if(req.method==='GET')return sendJson(res,200,await accessPolicyService01597.crmMemberAccess01677(scope,id),{'cache-control':'private, no-store'});
+        if(req.method==='PUT')return sendJson(res,200,await accessPolicyService01597.setCrmMemberAccess01677(scope,session.userId,id,await readJson(req,{limit:8192})),{'cache-control':'private, no-store'});
+      }
       if(req.method==='GET'&&action==='catalog'&&p.length===5)return sendJson(res,200,accessPolicyService01597.catalog(),{'cache-control':'private, no-store'});
       if(req.method==='GET'&&action==='roles'&&p.length===5)return sendJson(res,200,{stage:'01597',roles:await accessPolicyService01597.roles(scope)},{'cache-control':'private, no-store'});
       if(req.method==='POST'&&action==='roles'&&p.length===5)return sendJson(res,201,{stage:'01597',role:await accessPolicyService01597.createRole(scope,session.userId,await readJson(req,{limit:16384}))});

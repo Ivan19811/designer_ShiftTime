@@ -12,7 +12,7 @@ const rowSql=`SELECT t.membership_id "membershipId",t.user_id "userId",t.assignm
  WHERE t.account_id=$1 AND t.store_id=$2`;
 const assignmentSql=`SELECT a.id,a.role_id "roleId",r.name "roleName",a.scope_kind "scopeKind",a.site_id "siteId"
  FROM platform_role_assignments_01597 a JOIN platform_custom_roles_01597 r ON r.id=a.role_id AND r.account_id=a.account_id
- WHERE a.account_id=$1 AND a.store_id=$2 AND a.membership_id=$3 AND a.status='active' ORDER BY a.created_at DESC`;
+ WHERE a.account_id=$1 AND a.store_id=$2 AND a.membership_id=$3 AND a.scope_kind IN ('store','site') AND a.status='active' ORDER BY a.created_at DESC`;
 async function readCurrent(c,scope,{lock=false}={}){
   const q=await c.query(`${rowSql} ${lock?'FOR UPDATE OF t':''}`,[scope.accountId,scope.storeId]);
   if(!q.rowCount)return result(null);
@@ -72,7 +72,7 @@ export function createTestWorkerRoleService01603({run=runDefault}={}){
         let normalized=null;
         if(roleId){
           normalized=normalizeAccessAssignment01597({roleId,membershipId:current.membershipId,scopeKind,siteId});
-          const r=await c.query(`SELECT id,status FROM platform_custom_roles_01597 WHERE id=$1 AND account_id=$2 FOR UPDATE`,[roleId,scope.accountId]);
+          const r=await c.query(`SELECT id,status FROM platform_custom_roles_01597 WHERE id=$1 AND account_id=$2 AND role_kind='shared' FOR UPDATE`,[roleId,scope.accountId]);
           if(!r.rowCount||r.rows[0].status!=='active')throw fault('ST_TEST_WORKER_ROLE_INVALID_01603',409);
           if(normalized.scopeKind==='site'){
             const s=await c.query(`SELECT id FROM shifttime_builder_sites WHERE id=$1 AND account_id=$2 AND workspace_id=$3 AND store_id=$4 AND status='active'`,[normalized.siteId,scope.accountId,scope.workspaceId,scope.storeId]);
