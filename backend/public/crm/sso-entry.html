@@ -13,21 +13,6 @@
 </head>
 <body>
   <main aria-live="polite"><div class="spinner" aria-hidden="true"></div><p id="status">ShiftTime ID</p></main>
-  <script type="module">
-    import {ssoAuthorize01581} from './js/sso-browser-01581.js';
-    import {logCrm01587,crmLogErrorCode01587} from './js/crm-all-log-01587.js';
-    // Do NOT put codes/tokens in URLs. This is only an intermediate navigation page;
-    // the allowlisted SSO callback stays at the CRM root '/'.
-    try {
-      const root=new URL('./',location.href).href;
-      logCrm01587('sso.entry.begin',{stage:'bootstrap',client:'crm'});
-      await ssoAuthorize01581('crm',root);
-    } catch(err) {
-      const reason=crmLogErrorCode01587(err);
-      logCrm01587('sso.entry.failed',{reason});
-      try{sessionStorage.setItem('st_crm_sso_boot_error_01591',reason);}catch(_){}
-      location.replace(new URL('./',location.href).href);
-    }
-  </script>
+  <script>location.replace(new URL('./',location.href).href);</script>
 </body>
 </html>

@@ -2,28 +2,20 @@
 <html lang="uk">
 <head>
   <meta charset="UTF-8" />
-  <!-- 01591: before booting the expensive CRM UI, route unauthenticated browsers to
-       a small SSO handoff document. Render STILL uses the already allowlisted '/' callback.
-       This is a navigation optimization, not a trusted authorization decision. -->
+  <meta name="referrer" content="no-referrer" />
   <script>
-    (function () {
-      try {
-        var qs = new URLSearchParams(location.search);
-        var callback = qs.has('code') || qs.has('error');
-        var hasToken = !!sessionStorage.getItem('st_crm_render_session_01581');
-        var failed = !!sessionStorage.getItem('st_crm_sso_boot_error_01591');
-        if (!hasToken && !callback && !failed) {
-          var wantedHash = location.hash;
-          if (/^#[a-zA-Z0-9_-]{1,80}$/.test(wantedHash))
-            sessionStorage.setItem('st_crm_sso_return_hash_01591', wantedHash);
-          document.documentElement.style.visibility = 'hidden';
-          location.replace(new URL('./sso-entry.html', location.href).href);
-        }
-      } catch (_) {
-        // If storage is unavailable, let the existing CRM login error UI work.
-      }
+    // 01682: consume fragment before loading external scripts; no bearer in URLs.
+    (function(){
+      var match=location.hash.match(/^#st_crm_handoff_01682=(.*)$/);
+      if(!match)return;
+      sessionStorage.removeItem('st_crm_render_session_01581');
+      sessionStorage.removeItem('st_crm_scope_01682');
+      sessionStorage.removeItem('st_crm_sso_boot_error_01591');
+      window.__ST_CRM_HANDOFF_01682=match[1];
+      history.replaceState(history.state,'',location.pathname+location.search);
     })();
   </script>
+  <style>a.menu-item[data-page][hidden]{display:none!important}</style>
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ShiftTime_CRM</title>
@@ -34,7 +26,7 @@
   <script>
     window.SHIFTTIME_API_BASE = ''; // Legacy same-origin API routes via Netlify; authentication is Render-only.
     window.ST_SSO_API_BASE_01581 = 'https://designer-shifttime.onrender.com/api/v1';
-    window.ST_SSO_BUILDER_URL_01581 = 'http://127.0.0.1:5544/index.html';
+    window.ST_SSO_BUILDER_URL_01581 = 'https://designer.shifttime.com.ua/';
     window.SHEETS_WEBAPP_URL = '';
     window.SHEETS_SECRET = '';
     window.__apiMap = {}; // Deprecated; Netlify routing resides in netlify.toml.
@@ -107,6 +99,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
       console.log('📦 Завантажуємо header/sidebar/footer...');
       await loadAllComponents();
+      document.querySelectorAll('a.menu-item[data-page]').forEach(a=>a.hidden=true);
 
       // ⬇️ ВАЖЛИВО: викликаємо ПІСЛЯ завантаження хедера, щоб елементи були в DOM
       try {

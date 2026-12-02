@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createCrmConnectionService01683,normalizeCrmCallback01683} from '../src/crm-connection-01683.mjs';
+const url='https://shifttime-crm-test.netlify.app/',prod='https://crm.shifttime.com.ua/',owner={storeId:'store_company',role:'owner'},other={storeId:'store_personal',role:'owner'};
+function fixture({configured=true,initial=null,denied=false,mismatch=false}={}){
+ let row=initial;const resolved=[];
+ const env={CRM_ALLOWED_STORE_ID_01683:configured?'store_company':'',SSO_ALLOWED_CALLBACKS:'crm='+url+',crm='+prod};
+ const run=fn=>fn({query:async(sql,args)=>{if(sql.includes('INSERT INTO'))row={store_id:args[0],test_url:args[1],production_url:args[2]};return {rows:row?[row]:[]};}});
+ const resolve=async(userId,storeId)=>{resolved.push([userId,storeId]);if(denied)throw Object.assign(new Error('denied'),{statusCode:403});return {userId,storeId:mismatch?'store_personal':storeId,role:'manager'};};
+ return {svc:createCrmConnectionService01683({env,run,resolve}),resolved,env};
+}
+test('single designated owner, no automatic personal store',async()=>{const {svc}=fixture();await assert.rejects(svc.admin(other,{testUrl:url}),/CRM_CONNECTION_WRONG_STORE/);await assert.rejects(svc.admin({...owner,role:'manager'},{testUrl:url}),/CRM_CONNECTION_ADMIN_DENIED/);assert.equal((await svc.admin(owner)).connected,false);assert.equal((await svc.admin(owner,{testUrl:url})).connected,true);});
+test('operator anchor required',async()=>{const {svc}=fixture({configured:false});await assert.rejects(svc.admin(owner,{testUrl:url}),/CRM_STORE_NOT_CONFIGURED/);await assert.rejects(svc.scope('user',url),/CRM_STORE_NOT_CONFIGURED/);});
+test('allowlist and exact HTTPS root enforced',async()=>{const {svc}=fixture();for(const testUrl of ['http://example.com/','https://evil.example/','https://shifttime-crm-test.netlify.app/?x=1','https://shifttime-crm-test.netlify.app/#x','https://user@shifttime-crm-test.netlify.app/'])await assert.rejects(svc.admin(owner,{testUrl}),/CRM_CALLBACK_NOT_ALLOWED/);assert.equal(normalizeCrmCallback01683(url.slice(0,-1)),url);await assert.rejects(svc.admin(owner,{testUrl:url,productionUrl:url}),/CRM_CALLBACK_NOT_ALLOWED/);});
+test('manager resolved against company rather than own store',async()=>{const {svc,resolved}=fixture();await svc.admin(owner,{testUrl:url,productionUrl:prod});assert.equal(await svc.callback('test'),url);assert.equal(await svc.callback('production'),prod);assert.deepEqual(await svc.scope('manager',url),{userId:'manager',storeId:'store_company',role:'manager'});assert.deepEqual(resolved,[['manager','store_company']]);await assert.rejects(svc.scope('manager','https://evil.example/'),/CRM_CALLBACK_NOT_ALLOWED/);});
+test('membership and exact returned scope enforced',async()=>{for(const opts of [{denied:true},{mismatch:true}]){const {svc}=fixture(opts);await svc.admin(owner,{testUrl:url});await assert.rejects(svc.scope('manager',url),/CRM_(MEMBERSHIP_REQUIRED|SCOPE_MISMATCH)/);}});
+test('status differentiates configuration, connection, callback',async()=>{const {svc,env}=fixture();assert.deepEqual(await svc.status(url),{stage:'01683',configured:true,connected:false,callbackAllowed:false});await svc.admin(owner,{testUrl:url});assert.equal((await svc.status(url)).callbackAllowed,true);assert.equal((await svc.status(prod)).callbackAllowed,false);env.CRM_ALLOWED_STORE_ID_01683='store_changed';assert.equal((await svc.status(url)).connected,false);await assert.rejects(svc.scope('manager',url),/CRM_CONNECTION_REQUIRED/);});

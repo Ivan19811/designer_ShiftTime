@@ -1,3 +1,4 @@
+import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
 import {commitFastCatalog01624H} from './commerce-snapshot-service.mjs';
 import http from 'node:http';
@@ -63,7 +64,7 @@ import {revealMessengerPhone01611C} from './messenger-contact-reveal-01611c.mjs'
 import {limitCustomerAuth01595} from './site-customer-account-core-01595.mjs';
 import {startSiteCustomerFlow01595,flowPublicInfo01595,finishHostedIdentity01595,finishHostedIdentityFromSso01611F,exchangeSiteCustomerCode01595} from './site-customer-flow-01595.mjs';
 import {assertPlatformSuperadmin01592} from './platform-user-registry-core-01592.mjs';
-import {createSsoHandoff01581,establishSso01581,authorizeSso01581,ssoUserFromCookie01611F,exchangeSso01581} from './sso-service-01581.mjs';
+import {createSsoHandoff01581,establishSso01581,authorizeSso01581,ssoUserFromCookie01611F,exchangeSso01581,exchangeCrmHandoff01682,loginCrmDirect01682,restoreCrmSession01682} from './sso-service-01581.mjs';
 import {ssoCookieHeader01581,clearSsoCookie01581,appendSsoCallback01581,validState01581} from './sso-core-01581.mjs';
 import {buildAuthSessionResponse01089} from './auth-session-response-01089.mjs';
 import {requestPasswordReset01612A,completePasswordReset01612A,limitResetRequest01612A} from './password-reset-01612a.mjs';
@@ -362,6 +363,11 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const established=await establishSso01581(form.get('ticket')||'',{clientId,redirectUri});
     return ssoRedirect01581(res,established.redirectUri,{cookie:ssoCookieHeader01581(established.sessionId,process.env.SSO_COOKIE_SECRET,ssoCookieConfig01581(req))});
   }
+  if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-status'&&p.length===4)return sendJson(res,200,await crmConnectionStatus01683(new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
+  if(p[2]==='auth'&&p[3]==='sso'&&p[4]==='crm-handoff-exchange'&&req.method==='POST'){
+    const out=await exchangeCrmHandoff01682(await readJson(req,{limit:2048}));
+    return sendJson(res,200,{...out,stage:'01683',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
+  }
   if(p[2]==='auth'&&p[3]==='sso'&&p[4]==='exchange'&&req.method==='POST'){
     const out=await exchangeSso01581(await readJson(req,{limit:2048}));
     return sendJson(res,200,{...out,stage:'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
@@ -369,6 +375,10 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='register'){
     const out=await registerUser01084(await readJson(req));
     return sendJson(res,201,{token:out.token,expiresAt:out.expiresAt,user:out.user,scope:out.scope,stage:'01084',requestId:rid},{...ssoLoginCookie01581(req,out.sessionId),'cache-control':'no-store'});
+  }
+  if(req.method==='POST'&&p[2]==='auth'&&p[3]==='crm-login'&&p.length===4){
+    const out=await loginCrmDirect01682(await readJson(req,{limit:4096}));
+    return sendJson(res,200,{...out,stage:'01683',requestId:rid},{'cache-control':'no-store'});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='login'){
     const out=await loginUser01084(await readJson(req));
@@ -430,13 +440,14 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const u=new URL(req.url,'http://localhost');try{const out=await completeGoogleSheetsOAuth01398({code:u.searchParams.get('code')||'',state:u.searchParams.get('state')||'',error:u.searchParams.get('error')||''});return sendGoogleOAuthPopup01398(res,{ok:true,code:'connected',targetOrigin:out.returnOrigin});}catch(e){return sendGoogleOAuthPopup01398(res,{ok:false,code:e?.code||e?.message||'oauth_failed',targetOrigin:e?.returnOrigin||''});}
   }
   const session=await authenticateRequest(req);
+  if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-session'&&p.length===4)return sendJson(res,200,await restoreCrmSession01682(session,req.headers['x-st-store-id'],new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='sso'&&p[4]==='logout-all'){
     const count=await revokeAllUserSessions01084(session.userId);
     return sendJson(res,200,{ok:true,revoked:count,stage:'01581',requestId:rid},{'cache-control':'no-store','set-cookie':clearSsoCookie01581(ssoCookieConfig01581(req))});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='sso'&&p[4]==='handoff'){
     const out=await createSsoHandoff01581(session,await readJson(req,{limit:2048}));
-    return sendJson(res,200,{...out,stage:'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
+    return sendJson(res,200,{...out,stage:out.scope?'01683':'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='activate-password'){const out=await activatePasswordForUser01084(session.userId,await readJson(req));return sendJson(res,200,{...out,stage:'01084',requestId:rid});}
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='logout'){await revokeSession01084(session.sessionId);return sendJson(res,200,{ok:true,stage:'01084',requestId:rid},{'set-cookie':clearSsoCookie01581(ssoCookieConfig01581(req))});}
@@ -998,6 +1009,9 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
         if(req.method==='POST'&&p[5]==='replace'&&p.length===6)return sendJson(res,200,await testWorkerRoleService01603.replace(scope,session.userId,await readJson(req,{limit:4096})));
       }
       if(req.method==='GET'&&action==='history'&&p.length===5)return sendJson(res,200,await listAccessHistory01605C(scope,Object.fromEntries(u.searchParams.entries())),{'cache-control':'private, no-store'});
+      if(action==='crm-connection'&&p.length===5){
+        if(req.method==='GET'||req.method==='PUT')return sendJson(res,200,await adminCrmConnection01683(scope,req.method==='PUT'?await readJson(req,{limit:2048}):undefined),{'cache-control':'no-store'});
+      }
       if(action==='crm'&&id&&p.length===6){
         if(req.method==='GET')return sendJson(res,200,await accessPolicyService01597.crmMemberAccess01677(scope,id),{'cache-control':'private, no-store'});
         if(req.method==='PUT')return sendJson(res,200,await accessPolicyService01597.setCrmMemberAccess01677(scope,session.userId,id,await readJson(req,{limit:8192})),{'cache-control':'private, no-store'});

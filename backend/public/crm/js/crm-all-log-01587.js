@@ -3,7 +3,7 @@
 import {t01581 as t} from './i18n/uk-01581.js';
 const STORAGE='st_crm_all_log_01587';
 const MAX=180;
-const ALLOWED=new Set(['stage','status','source','reason','httpStatus','method','route','hasTransaction','hasCode','hasError','hasToken','authenticated','attempt','elapsedMs','client']);
+const ALLOWED=new Set(['stage','status','source','reason','httpStatus','method','route','hasTransaction','hasCode','hasError','hasToken','authenticated','attempt','elapsedMs','client','requestId']);
 let rows=[];
 try{
  const prior=JSON.parse(sessionStorage.getItem(STORAGE)||'[]');
@@ -18,9 +18,10 @@ function cleanDetails(raw){
   else if(typeof val==='number'&&Number.isFinite(val))out[key]=Math.max(-9999999,Math.min(9999999,val));
   else if(typeof val==='string'){
    // Reject anything resembling a URL, email, token, query, or freeform secret.
-   if(key==='route')out[key]=/^\/auth\/(?:login|register|session|sso\/(?:authorize|exchange|handoff|establish|logout-all))$/.test(val)?val:'REDACTED';
+   if(key==='route')out[key]=/^\/auth\/(?:login|register|session|crm-login|crm-session|crm-status|sso\/(?:authorize|exchange|handoff|crm-handoff-exchange|establish|logout-all))$/.test(val)?val:'REDACTED';
    else if(!/^[A-Za-z0-9_.:-]{1,85}$/.test(val))out[key]='REDACTED';
-   else if(key==='reason'&&!/^(?:(?:SSO|SESSION|AUTH|LOGIN|INVALID|CORS|FORBIDDEN|ROLE|ACCESS|HTTP|REDIRECT|TOKEN|NOT|NO|PKCE)_[A-Z0-9_]{2,80}|NetworkError|AbortError|FailedToFetch|unknown|missing|none|login_required|access_denied|invalid_grant|invalid_request|unauthorized_client)$/.test(val))out[key]='REDACTED';
+   else if(key==='reason'&&!/^(?:(?:ST_CRM|ST_ACCESS|CRM|SSO|SESSION|AUTH|LOGIN|INVALID|CORS|FORBIDDEN|ROLE|ACCESS|HTTP|REDIRECT|TOKEN|NOT|NO|PKCE)_[A-Z0-9_]{2,80}|NetworkError|AbortError|FailedToFetch|unknown|missing|none|login_required|access_denied|invalid_grant|invalid_request|unauthorized_client)$/.test(val))out[key]='REDACTED';
+   else if(key==='requestId'&&!/^req_[a-z0-9_]{4,70}$/i.test(val))out[key]='REDACTED';
    else out[key]=val;
   }
  }
@@ -36,8 +37,10 @@ export function logCrm01587(event,detail={}){
 }
 export function crmLogErrorCode01587(value){
  const raw=String(value?.name==='TypeError'?'NetworkError':value?.message||value||'');
+ if(raw==='Authorization Bearer token is required')return 'AUTH_BEARER_REQUIRED';
+ if(raw==='Invalid or expired session')return 'AUTH_SESSION_INVALID';
  if(['login_required','access_denied','invalid_grant','invalid_request','unauthorized_client'].includes(raw))return raw;
- if(/^\s*(?:SSO|SESSION|AUTH|LOGIN|INVALID|CORS|FORBIDDEN|ROLE|ACCESS|HTTP|REDIRECT|TOKEN|NOT|NO|PKCE)_[A-Z0-9_]{2,80}\s*$/.test(raw))return raw.trim();
+ if(/^\s*(?:ST_CRM|ST_ACCESS|CRM|SSO|SESSION|AUTH|LOGIN|INVALID|CORS|FORBIDDEN|ROLE|ACCESS|HTTP|REDIRECT|TOKEN|NOT|NO|PKCE)_[A-Z0-9_]{2,80}\s*$/.test(raw))return raw.trim();
  if(/^HTTP (4|5)\d\d$/.test(raw))return raw.replace(' ','_');
  if(/failed to fetch/i.test(raw))return 'FailedToFetch';
  if(/abort/i.test(raw))return 'AbortError';
