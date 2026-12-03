@@ -102,7 +102,7 @@ function refreshUi(){
  show(currentTargets?.loginBtn||'global-login-btn',!logged);
  show(currentTargets?.badgeEl||'global-user-badge',logged);
  const badge=document.getElementById(currentTargets?.badgeEl||'global-user-badge');
- if(badge&&logged)badge.textContent=roleName(scope?.role||'user')+' — '+(user.name||user.email||t('auth.unknown'));
+ if(badge&&logged)badge.textContent=(scope?.role==='owner'?roleName('owner'):'Працівник CRM ('+roleName(scope?.role||'user')+')')+' — '+(user.name||user.email||t('auth.unknown'));
  show('admin-btn-login',!logged);show('admin-user-badge',logged);
  const name=document.getElementById('admin-user-name'),email=document.getElementById('admin-user-email');
  if(name)name.textContent=user?.name||'';if(email)email.textContent=user?.email||'';
