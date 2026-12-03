@@ -701,3 +701,37 @@
 #all-orders .ao-scroll {
   overflow: visible !important;
 }
+/* 01686: local equivalents of former CDN utilities; no third-party runtime. */
+#ordersWidget {padding:4px 12px 8px;gap:4px;min-height:0;--ow-font-head:11px;}
+#ordersWidget #ordersFiltersHeader{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;}
+#ordersWidget #ordersFiltersControls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#ordersWidget #visibleOrdersCount{font-size:16px;white-space:nowrap;}
+#ordersWidget #ao-toolbar{display:flex;align-items:center;gap:8px;}
+#ordersWidget #ordersBox{flex:1;min-height:0;overflow:auto;background:linear-gradient(180deg,#303034,#494b4d);}
+#ordersWidget #ordersHead{display:grid;}
+#ordersWidget #ordersBody{overflow:visible;}
+#ordersWidget [data-row]{border:0;text-align:left;min-height:60px;align-items:center;}
+#ordersWidget [data-details][hidden]{display:none!important;}
+#ordersWidget .ao-filter,#ordersWidget .ao-settings summary,#ordersWidget .ao-settings button{height:36px;background:#111216;color:#fff;border:1px solid #a0a0aa;border-radius:8px;padding:0 10px;}
+#ordersWidget .ao-settings{position:relative;z-index:130;}
+#ordersWidget .ao-settings summary{display:grid;place-items:center;cursor:pointer;list-style:none;}
+#ordersWidget .ao-settings-panel{position:absolute;right:0;top:40px;background:#26272c;border:1px solid #787986;border-radius:8px;padding:12px;width:270px;box-shadow:0 8px 20px #0008;}
+#ordersWidget .ao-column-option{display:flex;align-items:center;gap:4px;margin:4px 0;}
+#ordersWidget .ao-column-option label{flex:1;}
+#ordersWidget .ao-column-option button{height:25px;padding:0 8px;}
+#ordersWidget .ao-readonly{font-size:11px;color:#e4d7ad;}
+#ordersWidget .manager-badge{display:inline-block;border-radius:10px;padding:2px 8px;}
+#ordersWidget .ao-recipient-first{display:block;}
+#ordersWidget .ao-disabled{display:inline-flex;align-items:center;justify-content:center;border:1px solid #888;border-radius:6px;margin:2px;padding:4px 6px;color:#ccc;opacity:.45;cursor:not-allowed;}
+#ordersWidget .ao-ukr{border-color:#7dd3fc;color:#7dd3fc;background:#0c4a6e55;}
+#ordersWidget .ao-ukr .ow-dot{background:#38bdf8;}
+#ordersWidget .ao-note{color:#fca5a5;border:1px solid #ef4444;border-radius:6px;padding:3px 6px;font-size:11px;}
+#ordersWidget .ao-detail-card{display:grid;gap:12px;}
+#ordersWidget .ao-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;}
+#ordersWidget .ao-detail-tile,#ordersWidget .ao-note-detail{background:#27272a;padding:12px;border:1px solid #777;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;}
+#ordersWidget .ao-detail-tile h4{color:#da8d89;margin-bottom:6px;}
+#ordersWidget .ao-note-detail{border-color:#ef4444;}
+#ordersWidget .ow-items .ow-row{grid-template-columns:2fr .6fr 1.5fr 1.5fr .7fr;font-size:13px;}
+#ordersWidget .ao-empty{padding:20px;text-align:center;}
+#main-content:has(#ordersWidget){background:#28292c;}
+#main-content>h1.text-center,#main-content>h2.text-center{text-align:center;margin-top:40px;font-size:24px;}

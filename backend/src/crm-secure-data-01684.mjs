@@ -4,7 +4,7 @@ const err=(code,statusCode=403)=>Object.assign(new Error(code),{statusCode});
 const str=v=>String(v??'');
 const GOOGLE_TOKEN_URL='https://oauth2.googleapis.com/token';
 const SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
-const RANGE="'Замовлення'!A2:AW";
+const RANGE="'Замовлення'!A3:AW";
 export const CRM_ORIGINS_01685=Object.freeze({test:'https://shifttime-crm-test.netlify.app',production:'https://crm.shifttime.com.ua'});
 export const crmTarget01685=uri=>Object.keys(CRM_ORIGINS_01685).find(k=>uri===CRM_ORIGINS_01685[k]+'/')||'';
 export function sourceSettings01685(env,target){
@@ -24,7 +24,8 @@ export function projectOrders01684(values){
  // Original listOrders_ mapping A:AW. Exclude purchase, margin, profit, settlement and unrelated finance fields.
  const out=[];
  for(const r of values){if(!(r[0]||r[21]||r[22]||r[48]))continue;
-  out.push({id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41])});
+  if(str(r[0]).trim().toUpperCase()==='ID' && str(r[21]).trim()==='Товар')continue;
+  out.push({id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
  }
  return out;
 }

@@ -1,7 +1,8 @@
 // 01684 TEST: single active route, authenticated policy on each route and every 30s.
 import {fetchCrmAccess01677,canOpen01677,renderMenu01677,canonicalPage01677} from './crm-access-01677.js';
 import {getCurrentUser} from '../widgets/admin/auth.js';
-import {readOrders01684,renderOrders01684,dataError01684} from './crm-data-01684.js';
+import {readOrders01684,dataError01684} from './crm-data-01684.js';
+import {initAllOrders} from '../widgets/All-orders/js/all-orders.js';
 let sequence=0,activeController=null,activePage=null,activePolicyKey='',checking=false,initialized=false;
 const route=()=>canonicalPage01677((location.hash||'').slice(1)||'dashboard');
 const host=()=>document.getElementById('main-content');
@@ -21,19 +22,15 @@ export async function loadPage(name=route()){
  }
  const target=host();if(!target)return;target.replaceChildren();activePage=page;badge('Права перевірено');
  if(page==='dashboard'){
-  appendText(target,'h1','Вітаємо у ShiftTime CRM!','st-crm-title');
-  appendText(target,'p','Користувач: '+(getCurrentUser()?.name||getCurrentUser()?.email||''),'st-crm-copy');
-  appendText(target,'p',policy.source?.configured?'Google TEST: налаштування наявні (доступ перевіряється при читанні).':'Google TEST: налаштування відсутні.','st-crm-copy');
-  appendText(target,'p','Підключені сторінки доступні в меню. Тестовий режим 01685: замовлення лише для читання.','st-crm-copy');return;
+  const ctrl=new AbortController();activeController=ctrl;
+  try{const res=await fetch('pages/dashboard.html',{signal:ctrl.signal});if(!res.ok)throw new Error('CRM_PAGE_LOAD_FAILED');const html=await res.text();if(seq!==sequence||ctrl.signal.aborted)return;target.innerHTML=html;appendText(target,'p',policy.source?.configured?'Google TEST: налаштування наявні.':'Google TEST: налаштування відсутні.','st-crm-copy');}catch(e){if(seq===sequence&&!ctrl.signal.aborted)target.textContent='Не вдалося відкрити головну.';}return;
  }
  if(page!=='all-orders'){
   appendText(target,'h2','Доступ надано','st-crm-title');appendText(target,'p','Цей модуль ще не перенесено на захищений серверний доступ.','st-crm-copy');return;
  }
- appendText(target,'h1','Дані замовлень','st-crm-title');appendText(target,'p','Тестові дані · лише читання. Створення, редагування, видалення та відправлення вимкнено.','st-crm-copy');
- const panel=document.createElement('div');panel.className='st-crm-data';panel.textContent='Завантаження з Google Sheets…';target.append(panel);
- const ctrl=new AbortController();activeController=ctrl;
- try{const rows=await readOrders01684(ctrl.signal);if(seq!==sequence||ctrl.signal.aborted)return;renderOrders01684(panel,rows);badge('Дані оновлено');}
- catch(e){if(seq!==sequence||ctrl.signal.aborted)return;panel.textContent=dataError01684(e);badge('Дані недоступні');}
+ const ctrl=new AbortController();activeController=ctrl;target.textContent='Завантаження з Google Sheets…';
+ try{const [rows,res]=await Promise.all([readOrders01684(ctrl.signal),fetch('pages/all-orders.html',{signal:ctrl.signal})]);if(!res.ok)throw new Error('CRM_PAGE_LOAD_FAILED');const html=await res.text();if(seq!==sequence||ctrl.signal.aborted)return;target.innerHTML=html;initAllOrders(target,rows);badge('Дані оновлено');}
+ catch(e){if(seq!==sequence||ctrl.signal.aborted)return;target.textContent=dataError01684(e);badge('Дані недоступні');}
 }
 async function refreshPolicy(){
  if(checking||!getCurrentUser())return;checking=true;const seq=sequence;
