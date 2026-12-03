@@ -1,3 +1,4 @@
+import {sourceDiagnostics01685} from './crm-secure-data-01684.mjs';
 // 01683: one operator-anchored CRM store. Never infer it from the user's default role.
 import {ssoRedirectAllowed01581} from './sso-core-01581.mjs';
 const fail=(code,statusCode=403)=>{throw Object.assign(new Error(code),{statusCode});};
@@ -22,7 +23,7 @@ export function createCrmConnectionService01683({run=defaultRun,resolve=defaultR
    await run(c=>c.query(`INSERT INTO platform_crm_connection_01683(id,store_id,test_url,production_url) VALUES(1,$1,$2,$3) ON CONFLICT(id) DO UPDATE SET store_id=EXCLUDED.store_id,test_url=EXCLUDED.test_url,production_url=EXCLUDED.production_url,updated_at=now()`,[scope.storeId,test,prod]));
   }
   const row=await read(),same=row?.store_id===scope.storeId;
-  return {connected:!!same&&isAllowed(row.test_url),storeId:scope.storeId,testUrl:same?row.test_url:'https://shifttime-crm-test.netlify.app/',productionUrl:same?row.production_url:''};
+  return {connected:!!same&&isAllowed(row.test_url),storeId:scope.storeId,testUrl:same?row.test_url:'https://shifttime-crm-test.netlify.app/',productionUrl:same?row.production_url:'',dataSources:sourceDiagnostics01685(env)};
  }
  async function callback(target){
   const row=await connected();

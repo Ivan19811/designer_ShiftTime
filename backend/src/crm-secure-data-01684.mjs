@@ -1,11 +1,22 @@
-// 01684: read-only test CRM. No browser-supplied spreadsheet, URL, range or credentials.
+// 01685: fixed server-side sources, isolated credentials and session-bound environments.
 import {createSign} from 'node:crypto';
 const err=(code,statusCode=403)=>Object.assign(new Error(code),{statusCode});
 const str=v=>String(v??'');
 const GOOGLE_TOKEN_URL='https://oauth2.googleapis.com/token';
 const SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
 const RANGE="'Замовлення'!A2:AW";
-const TEST_ORIGIN='https://shifttime-crm-test.netlify.app';
+export const CRM_ORIGINS_01685=Object.freeze({test:'https://shifttime-crm-test.netlify.app',production:'https://crm.shifttime.com.ua'});
+export const crmTarget01685=uri=>Object.keys(CRM_ORIGINS_01685).find(k=>uri===CRM_ORIGINS_01685[k]+'/')||'';
+export function sourceSettings01685(env,target){
+ const prefix=target==='test'?'CRM_TEST_':'CRM_PROD_';
+ const value=key=>String(env[prefix+key+'_01685']?? (target==='test'?env[prefix+key+'_01684']:'') ??'').trim();
+ return {sheetId:value('SHEET_ID'),credentialsJson:value('GOOGLE_SERVICE_ACCOUNT_JSON'),enabled:value('DATA_ENABLED')==='true'};
+}
+export function sourceDiagnostics01685(env=process.env){
+ const t=sourceSettings01685(env,'test'),p=sourceSettings01685(env,'production');
+ const status=s=>({configured:/^[A-Za-z0-9_-]{20,150}$/.test(s.sheetId)&&!!s.credentialsJson,enabled:s.enabled});
+ return {test:status(t),production:{...status(p),enabled:false},sameSheet:!!t.sheetId&&t.sheetId===p.sheetId,productionLocked:true};
+}
 const noStore={'cache-control':'no-store'};
 const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 export function projectOrders01684(values){
@@ -17,11 +28,12 @@ export function projectOrders01684(values){
  }
  return out;
 }
-export function makeSheetsReader01684({env=process.env,fetcher=globalThis.fetch,now=Date.now}={}){
+export function makeSheetsReader01684({env=process.env,target='test',fetcher=globalThis.fetch,now=Date.now}={}){
  let cached=null;
  function settings(){
-  const sheetId=str(env.CRM_TEST_SHEET_ID_01684).trim();let credentials;
-  try{credentials=JSON.parse(env.CRM_TEST_GOOGLE_SERVICE_ACCOUNT_JSON_01684||'{}');}catch{throw err('CRM_SHEETS_NOT_CONFIGURED_01684',503);}
+  const {sheetId,credentialsJson}=sourceSettings01685(env,target);let credentials;
+  if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);
+  try{credentials=JSON.parse(credentialsJson||'{}');}catch{throw err('CRM_SHEETS_NOT_CONFIGURED_01684',503);}
   if(!/^[A-Za-z0-9_-]{20,150}$/.test(sheetId)||credentials.type!=='service_account'||!/^[-a-z0-9.]+@[-a-z0-9.]+\.iam\.gserviceaccount\.com$/i.test(str(credentials.client_email))||!str(credentials.private_key).includes('BEGIN PRIVATE KEY'))throw err('CRM_SHEETS_NOT_CONFIGURED_01684',503);
   return {sheetId,credentials};
  }
@@ -43,28 +55,33 @@ export function makeSheetsReader01684({env=process.env,fetcher=globalThis.fetch,
   return projectOrders01684(result.values===undefined?[]:result.values);
  };
 }
-export function createCrmSecureData01684({restore,policy,readOrders=makeSheetsReader01684(),env=process.env}={}){
- if(typeof restore!=='function'||typeof policy!=='function')throw new Error('CRM secure data dependencies required');
+export function createCrmSecureData01684({restore,policy,readOrders,sessionTarget,env=process.env}={}){
+ if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
+ const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
-  if(origin!==TEST_ORIGIN)throw err('CRM_TEST_DATA_DISABLED_01684',403);
-  if(!session?.userId||!storeId)throw err('CRM_AUTH_REQUIRED_01684',401);
-  const restored=await restore(session,storeId,TEST_ORIGIN+'/'),scope=restored?.scope;
+  const target=crmTarget01685(origin+'/');
+  if(!target)throw err('CRM_ENVIRONMENT_DENIED_01685');
+  if(!session?.userId||!session.sessionId||!storeId)throw err('CRM_AUTH_REQUIRED_01684',401);
+  if(await sessionTarget(session,storeId)!==target)throw err('CRM_SESSION_ENVIRONMENT_MISMATCH_01685');
+  if(target==='production')throw err('CRM_PRODUCTION_LOCKED_01685');
+  const restored=await restore(session,storeId,origin+'/'),scope=restored?.scope;
   if(scope?.storeId!==storeId||scope.userId!==session.userId||!scope.accountId)throw err('CRM_SCOPE_MISMATCH_01684');
   const grants=await policy(scope,session.userId);
   if(grants?.storeId!==storeId||grants?.userId!==session.userId||grants?.accountId!==scope.accountId||grants?.scopeRole!==scope.role||!Array.isArray(grants.permissions))throw err('CRM_SCOPE_MISMATCH_01684');
   if(!grants.permissions.includes('crm.page.enter'))throw err('CRM_ENTRY_DENIED_01684');
-  return grants;
+  return {grants,target};
  }
  return async function({session,storeId,origin,operation,method}){
   if(method!=='GET')throw err('CRM_READ_ONLY_01684',405);
   if(!['permissions','orders'].includes(operation))throw err('CRM_DATA_ROUTE_NOT_FOUND_01684',404);
-  const grants=await authorize(session,storeId,origin);
-  if(operation==='permissions')return {...grants,stage:'01684'};
-  if(env.CRM_TEST_DATA_ENABLED_01684!=='true')throw err('CRM_TEST_DATA_DISABLED_01684',503);
+  const {grants,target}=await authorize(session,storeId,origin);
+  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target]};
+  if(!sourceSettings01685(env,target).enabled)throw err('CRM_TEST_DATA_DISABLED_01684',503);
   if(!grants.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
-  const rows=await readOrders();
+  if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);
+  const rows=await (readOrders?readOrders(target):readers[target]());
   // Recheck permissions after upstream I/O, before returning private data.
-  const fresh=await authorize(session,storeId,origin);
+  const {grants:fresh}=await authorize(session,storeId,origin);
   if(!fresh.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   return {stage:'01684',rows,readOnly:true};
  };

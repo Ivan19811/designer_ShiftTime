@@ -18,7 +18,7 @@ function cleanDetails(raw){
   else if(typeof val==='number'&&Number.isFinite(val))out[key]=Math.max(-9999999,Math.min(9999999,val));
   else if(typeof val==='string'){
    // Reject anything resembling a URL, email, token, query, or freeform secret.
-   if(key==='route')out[key]=/^\/auth\/(?:login|register|session|crm-login|crm-session|crm-status|sso\/(?:authorize|exchange|handoff|crm-handoff-exchange|establish|logout-all))$/.test(val)?val:'REDACTED';
+   if(key==='route')out[key]=/^\/crm-data\/(permissions|orders)$/.test(val)?val:/^\/auth\/(?:login|register|session|crm-login|crm-session|crm-status|sso\/(?:authorize|exchange|handoff|crm-handoff-exchange|establish|logout-all))$/.test(val)?val:'REDACTED';
    else if(!/^[A-Za-z0-9_.:-]{1,85}$/.test(val))out[key]='REDACTED';
    else if(key==='reason'&&!/^(?:(?:ST_CRM|ST_ACCESS|CRM|SSO|SESSION|AUTH|LOGIN|INVALID|CORS|FORBIDDEN|ROLE|ACCESS|HTTP|REDIRECT|TOKEN|NOT|NO|PKCE)_[A-Z0-9_]{2,80}|NetworkError|AbortError|FailedToFetch|unknown|missing|none|login_required|access_denied|invalid_grant|invalid_request|unauthorized_client)$/.test(val))out[key]='REDACTED';
    else if(key==='requestId'&&!/^req_[a-z0-9_]{4,70}$/i.test(val))out[key]='REDACTED';

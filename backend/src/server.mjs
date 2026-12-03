@@ -1,3 +1,4 @@
+import {readCrmSessionTarget01685} from './crm-session-environment-01685.mjs';
 import {createCrmSecureData01684} from './crm-secure-data-01684.mjs';
 import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
@@ -166,7 +167,7 @@ async function crmStatic01581(req,res,parts){
   if(!types[ext])return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});
   try{const data=await readFile(new URL('../public/crm/'+target,import.meta.url));res.writeHead(200,{'content-type':types[ext],'cache-control':ext==='.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-length':data.length});return req.method==='HEAD'?res.end():res.end(data);}catch(e){if(e.code==='ENOENT'||e.code==='EISDIR')return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});throw e;}
 }
-const secureCrmData01684=createCrmSecureData01684({restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
+const secureCrmData01684=createCrmSecureData01684({sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
 async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOrigin);if(req.method==='OPTIONS')return sendNoContent(res,204);res.setHeader('x-st-request-id',rid);const p=pathParts(req.url);
   if(p[0]==='crm'){if(p.length===1&&new URL(req.url,'http://localhost').pathname==='/crm')return ssoRedirect01581(res,'/crm/');return crmStatic01581(req,res,p);}
   // 01595 · Hosted ShiftTime ID only; user passwords must not be entered on merchant pages.

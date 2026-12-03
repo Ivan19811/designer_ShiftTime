@@ -12,18 +12,19 @@ function appendText(target,tag,text,cls){const e=document.createElement(tag);e.t
 export async function loadPage(name=route()){
  const page=canonicalPage01677(name),seq=++sequence;
  clear('Перевірка доступу…');badge('Перевірка доступу…');
- let policy;try{policy=await fetchCrmAccess01677();}catch{policy=null;}
+ let policy,accessError='';try{policy=await fetchCrmAccess01677();}catch(e){policy=null;accessError=e.message;}
  if(seq!==sequence)return;
  renderMenu01677(policy);activePolicyKey=fingerprint(policy);
  if(!canOpen01677(policy,page)){
   if(!location.hash&&policy){const first=[...document.querySelectorAll('a.menu-item[data-page]')].find(a=>canOpen01677(policy,a.dataset.page));if(first){location.hash=first.dataset.page;return;}}
-  clear(getCurrentUser()?'Немає доступу до цієї сторінки або сервер дозволів недоступний.':'Увійдіть у ShiftTime CRM.');badge('Доступ не підтверджено');return;
+  clear(getCurrentUser()?'Немає доступу до цієї сторінки або сервер дозволів недоступний.'+(accessError?' ['+accessError+']':''):'Увійдіть у ShiftTime CRM.');badge('Доступ не підтверджено');return;
  }
  const target=host();if(!target)return;target.replaceChildren();activePage=page;badge('Права перевірено');
  if(page==='dashboard'){
   appendText(target,'h1','Вітаємо у ShiftTime CRM!','st-crm-title');
   appendText(target,'p','Користувач: '+(getCurrentUser()?.name||getCurrentUser()?.email||''),'st-crm-copy');
-  appendText(target,'p','Підключені сторінки доступні в меню. Тестовий режим 01684: замовлення лише для читання.','st-crm-copy');return;
+  appendText(target,'p',policy.source?.configured?'Google TEST: налаштування наявні (доступ перевіряється при читанні).':'Google TEST: налаштування відсутні.','st-crm-copy');
+  appendText(target,'p','Підключені сторінки доступні в меню. Тестовий режим 01685: замовлення лише для читання.','st-crm-copy');return;
  }
  if(page!=='all-orders'){
   appendText(target,'h2','Доступ надано','st-crm-title');appendText(target,'p','Цей модуль ще не перенесено на захищений серверний доступ.','st-crm-copy');return;

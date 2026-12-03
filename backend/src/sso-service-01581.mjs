@@ -1,3 +1,4 @@
+import {bindCrmSession01685} from './crm-session-environment-01685.mjs';
 import {connectedCrmScope01683,resolveCrmCallback01683} from './crm-connection-01683.mjs';
 // 01581 · Same Render/PostgreSQL identity for Builder and CRM, authorization-code + PKCE.
 import {withClient} from './db.mjs';
@@ -45,6 +46,7 @@ export async function exchangeCrmHandoff01682({ticket,redirectUri}={}){
  const fresh=await createSessionForUser01581(session.user_id);
  if(fresh.userId!==session.user_id)throw failure('CRM_IDENTITY_MISMATCH_01682',403);
  await withClient(db=>db.query(`INSERT INTO platform_crm_activated_01682(user_id,store_id) VALUES($1,$2) ON CONFLICT DO NOTHING`,[session.user_id,scope.storeId]));
+ try{await bindCrmSession01685(fresh.sessionId,scope.storeId,redirectUri);}catch(e){await revokeSession01084(fresh.sessionId);throw e;}
  await noteServiceUseSafely01592(session.user_id,'crm','crm_sso_exchange');
  return {token:fresh.token,user:{id:fresh.userId,email:fresh.email,name:fresh.name},scope,expiresAt:fresh.expiresAt};
 }
@@ -105,6 +107,7 @@ export async function loginCrmDirect01682(input={}){
   await assertCrmEntry01682(scope,out.user.id);
   const active=await withClient(db=>db.query('SELECT 1 FROM platform_crm_activated_01682 WHERE user_id=$1 AND store_id=$2',[out.user.id,scope.storeId]));
   if(!active.rowCount)throw failure('CRM_ACTIVATION_OR_ACCESS_REQUIRED_01682',403);
+  await bindCrmSession01685(out.sessionId,scope.storeId,clean(input.redirectUri));
   keep=true;return {token:out.token,user:out.user,scope,expiresAt:out.expiresAt};
  }finally{if(!keep)await revokeSession01084(out.sessionId);}
 }
