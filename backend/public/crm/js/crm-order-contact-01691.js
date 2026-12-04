@@ -1,6 +1,7 @@
 // Mount the existing order form fragments. No legacy Apps Script, local drafts or delivery API.
 import {getCrmAuthToken01581,getCrmAuthScope01581} from '../widgets/admin/auth.js';
 import {ssoApiBase01581} from './sso-browser-01581.js';
+import {initOrderWidget} from '../widgets/order/js/category.js';
 import {initHeaderTabs} from '../components/widgets/header-orders-tabs.js';
 import {logCrm01587,crmLogErrorCode01587} from './crm-all-log-01587.js';
 const ids={partner:'partner',surname:'surname',name:'name',patronymic:'patronymic',number:'number',email:'email',otherSurname:'otherSurname',otherName:'otherName',otherPhone:'otherPhone'};
@@ -14,6 +15,13 @@ async function request(group,body,signal){
  if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
  if(data.stage!=='01691'||!data.customer)throw Error('CRM_ORDER_RESPONSE_INVALID_01691');return data;
 }
+async function readCatalog(signal){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const path='/crm-data/catalog',res=await fetch(ssoApiBase01581()+path,{headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId},cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.catalog.response',{route:path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01692'||!Array.isArray(data.full)||!Array.isArray(data.categories)||!data.colIdx?.map)throw Error('CRM_CATALOG_INVALID_01692');return data;
+}
 const read=(group,signal)=>request(group,null,signal);
 const write=(group,revision,customer)=>request(group,{orderGroup:group,revision,customer});
 const fragmentPaths=['components/widgets/header-orders.html','pages/order.html','pages/nova-poshta.html','widgets/nova-poshta/components/forms/form-customer.html','widgets/nova-poshta/components/forms/form-address.html','widgets/nova-poshta/components/forms/np-address-original-01691.html'];
@@ -21,13 +29,23 @@ export function clearContactForm01691(){document.getElementById('crm-order-conta
 function stylesheet(id,href){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href=href;document.head.append(link);}
 function setFragment(target,html){const doc=new DOMParser().parseFromString(html,'text/html');doc.querySelectorAll('script,link,iframe,object,embed').forEach(n=>n.remove());target.replaceChildren(...Array.from(doc.body.childNodes));}
 export async function mountContactForm01691(root,{group,policy,signal,isCurrent,back}){
- if(!group||!policy.canReadOrderContact){root.textContent='Створення замовлення ще не підключено до захищеного сервера. Для перевірки існуючої форми відкрийте замовлення через олівчик.';return;}
+ const preview=!group;
+ if(preview?!policy.canReadCatalog:!policy.canReadOrderContact){root.textContent='Немає доступу до форми або прайсу.';return;}
  root.textContent='Завантаження замовлення…';
- const [data,fragments]=await Promise.all([read(group,signal),Promise.all(fragmentPaths.map(async path=>{const res=await fetch(path,{signal,cache:'no-store'});if(!res.ok)throw Error('CRM_PAGE_LOAD_FAILED');return res.text();}))]);
+ const [data,fragments]=await Promise.all([preview?readCatalog(signal):read(group,signal),Promise.all(fragmentPaths.map(async path=>{const res=await fetch(path,{signal,cache:'no-store'});if(!res.ok)throw Error('CRM_PAGE_LOAD_FAILED');return res.text();}))]);
  if(!isCurrent())return;
  stylesheet('crm-order-contact-style-01691','css/order-form-01691.css');stylesheet('crm-order-original-style-01691','widgets/order/CSS/main.css');
  setFragment(root,fragments[0]);const q=id=>root.querySelector('#'+id);
  setFragment(q('tovar'),fragments[1]);setFragment(q('nova-poshta'),fragments[2]);setFragment(q('form-customer-block'),fragments[3]);setFragment(q('form-address-block'),fragments[4]);setFragment(q('nova-poshta-widget'),fragments[5]);
+ if(preview){
+  // Restore the original product workflow as a local, explicitly non-persisted draft.
+  root.querySelector('#widget-header-origin h2').textContent='Нове замовлення — TEST, чернетка'+(data.skipped?' (пропущено рядків: '+data.skipped+')':'');
+  q('form').onsubmit=e=>e.preventDefault();
+  for(const node of q('form').querySelectorAll('input,select,button,textarea'))node.disabled=true;
+  q('response').textContent='Підбір товарів працює з TEST прайсом. Оформлення та запис ще вимкнено. Чернетка не зберігається після виходу.';
+  root.querySelector('.order-note-hint').textContent='Примітка існує лише у поточній чернетці.';
+  initOrderWidget(root,data,signal);initHeaderTabs(document);q('btnOrderWidget').click();return;
+ }
  const edit=policy.canEditOrderContact===true,customer=data.customer;let note=customer.note,writing=false,needsReload=false;
  for(const [k,id] of Object.entries(ids)){const node=q(id);if(k==='partner'&&![...node.options].some(o=>o.value===customer[k]))node.add(new Option(customer[k],customer[k]));node.value=customer[k];node.disabled=!edit||k==='partner';}
  const setToggle=(id,block,checked)=>{const node=q(id);node.checked=checked;node.disabled=!edit;const update=()=>q(block).classList.toggle('hidden',!node.checked);node.addEventListener('change',update);update();};

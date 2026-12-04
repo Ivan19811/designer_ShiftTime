@@ -25,3 +25,11 @@ export async function writeTtn01690(input){
  if(data.stage!=='01690'||data.ok!==true)throw new Error('CRM_TTN_INVALID_RESPONSE_01690');
  return data;
 }
+
+export async function writeUkrStatus01692(input){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const path='/crm-data/ukr-status';const res=await fetch(ssoApiBase01581()+path,{method:'POST',headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,'content-type':'application/json'},body:JSON.stringify(input),cache:'no-store',signal:AbortSignal.timeout(90000)});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.ukr-status.response',{route:path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01692'||data.ok!==true)throw Error('CRM_STATUS_INVALID_RESPONSE_01692');return data;
+}

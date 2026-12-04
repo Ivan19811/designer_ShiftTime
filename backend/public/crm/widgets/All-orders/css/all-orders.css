@@ -782,3 +782,20 @@
 
 #ordersWidget .ao-edit-enabled{display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(14,165,233,.4);background:rgba(8,47,73,.4);color:#7dd3fc;cursor:pointer;margin:2px;padding:4px 6px;}
 #ordersWidget .ao-edit-enabled:hover{border-color:#38bdf8;background:#0284c7;color:white;}
+/* Original 00084 manual UkrPost dialog: local utility equivalents (no CDN runtime). */
+#ukr-post-status-modal{position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7);}
+#ukr-post-status-modal [role=dialog]{width:100%;max-width:448px;border-radius:16px;border:1px solid rgba(14,165,233,.4);background:#09090b;padding:20px;box-shadow:0 20px 40px #0008;color:#e4e4e7;max-height:90vh;overflow:auto;}
+#ukr-post-status-modal [role=dialog]>div:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px;}
+#ukr-post-status-modal h3{font-size:18px;font-weight:600;color:#bae6fd;margin:0;}
+#ukr-post-status-modal p{font-size:12px;color:#a1a1aa;margin-top:4px;}
+#ukr-post-status-modal label{display:flex;align-items:center;gap:12px;cursor:pointer;border-radius:12px;border:1px solid #27272a;background:#18181bb3;padding:10px 12px;margin-top:8px;color:#bae6fd;font-size:14px;}
+#ukr-post-status-modal label:hover{border-color:#0ea5e980;background:#082f4960;}
+#ukr-post-status-modal input[type=radio]{width:16px;height:16px;accent-color:#0ea5e9;}
+#ukr-post-status-modal label span{display:inline-flex;align-items:center;gap:8px;}
+#ukr-post-status-modal label span span{width:8px;height:8px;border-radius:50%;background:#38bdf8;}
+#ukr-post-status-modal [role=dialog]>div:last-child{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
+#ukr-post-status-modal button{border:1px solid #3f3f46;color:#d4d4d8;padding:8px 16px;border-radius:8px;background:transparent;font-size:14px;}
+#ukr-post-status-modal [data-ukr-close]{padding:0;width:32px;height:32px;border-radius:50%;}
+#ukr-post-status-modal [data-ukr-save]{border-color:#0ea5e980;background:#0284c7;color:#fff;font-weight:600;}
+#ukr-post-status-modal button:disabled{opacity:.55;cursor:default;}
+#ordersWidget .ow-badge[role=button]{cursor:pointer;}

@@ -448,7 +448,7 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(p[2]==='crm-data'&&p.length===4){
     res.setHeader('cache-control','private, no-store');
     if(p[3]==='events'&&req.method==='GET'){const storeId=String(req.headers['x-st-store-id']||''),origin=String(req.headers.origin||'');return crmPermissionEvents01690A.open(res,{session,storeId,authorize:()=>secureCrmData01684({session,storeId,origin,operation:'permissions',method:'GET'})});}
-    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='ttn'&&req.method==='POST'?await readJson(req,{limit:2048}):p[3]==='order-contact'&&req.method==='POST'?await readJson(req,{limit:16384}):p[3]==='order-contact'&&req.method==='GET'?{orderGroup:new URL(req.url,'http://localhost').searchParams.get('orderGroup')}:undefined});
+    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:['ttn','ukr-status'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:2048}):p[3]==='order-contact'&&req.method==='POST'?await readJson(req,{limit:16384}):p[3]==='order-contact'&&req.method==='GET'?{orderGroup:new URL(req.url,'http://localhost').searchParams.get('orderGroup')}:undefined});
     return sendJson(res,200,data,{'cache-control':'private, no-store'});
   }
   if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-session'&&p.length===4)return sendJson(res,200,await restoreCrmSession01682(session,req.headers['x-st-store-id'],new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});

@@ -64,8 +64,76 @@ function orderDetails(g,openOrder=null){const r=g.head,box=el('div','ao-detail-c
   <path d="M10 11v5"/>
   <path d="M14 11v5"/>
 </svg>`),statusBadge(r));top.append(title,actions);box.append(top);const items=el('div','ow-items');const finance=g.rows.some(i=>Object.hasOwn(i,'purchase')&&Object.hasOwn(i,'margin_item'));if(finance)items.classList.add('ao-finance');const itemRow=(values,heading=false)=>{const row=el('div','ow-row'+(heading?' ow-head':''));for(const [i,v] of values.entries())row.append(el('div','ow-cell'+(i>=4?' ow-num':''),v??'—'));return row;};box.append(el('div','ao-detail-heading','Товари замовлення'));items.append(itemRow(['Товар','Розмір','Опис','Коментар',...(finance?['Покупка','Маржа']:[]),'Ціна'],true));for(const i of g.rows)items.append(itemRow([i.product,i.size,i.description,i.comment,...(finance?[i.purchase,i.margin_item]:[]),i.price].map(v=>v===''?'—':v)));box.append(items);const cards=el('div','ao-detail-grid');const recipient=el('div','ao-detail-tile');recipient.append(el('h4','','Отримувач'),el('p','',[r.surname,r.name].filter(Boolean).join(' ')||r.recipient||'—'),el('small','',[r.patronymic,r.phone].filter(Boolean).join(' • ')));const addr=el('div','ao-detail-tile');addr.append(el('h4','','Адреса'),el('p','',[r.region,r.district,r.city,r.street,r.warehouseNumber].filter(Boolean).join(', ')||'—'),el('small','','ТТН: '+(r.ttn||'—')));cards.append(recipient,addr);if(finance){const tile=el('div','ao-detail-tile');tile.append(el('h4','','Фінанси'));for(const [label,value] of [['Продаж',r.sale],['Дроп',r.drop],['Знижка',r.discount],['Дохід',r.profit]]){if(value===undefined)continue;const line=el('div','ao-finance-line');line.append(el('span','',label),el('span','',value||'—'));tile.append(line);}cards.append(tile);}box.append(cards);if(clean(r.note)){const note=el('div','ao-note-detail');note.append(el('strong','','ПРИМІТКА'),el('p','',r.note));box.append(note);}const progress=el('div','ao-detail-tile ao-shipment-progress');const labels=el('div','ao-progress-labels');for(const label of ['Виготовляється','Комплектується','Відправлено','В дорозі','Прибув у відділення','Отримано'])labels.append(el('span','',label));const track=el('div','ao-progress-track'),bar=el('div','ao-progress-bar');bar.style.width=getShipmentProgress(r.status)+'%';if(/^\d{12}$/.test(clean(r.ttn)))bar.classList.add('ao-progress-ukr');track.append(bar);progress.append(labels,track);box.append(progress);box.append(el('p','ao-readonly',openOrder?'TEST: редагування контактів і примітки. Видалення, зміна статусу та відправлення вимкнені.':'Редагування, видалення, зміна статусу та відправлення вимкнені.'));return box;}
-export function initAllOrders(root,rows,{writeTtn=null,reload=()=>{},isCurrent=()=>true,state=null,openOrder=null}={}){
+
+const UKR_POST_STATUSES = Object.freeze([
+  'Створено ТТН УП',
+  'Прийнято у відділенні',
+  'Надіслано',
+  'В дорозі',
+  'Прибуло у відділення',
+  'Отримано',
+  'Відмова',
+  'Повернення'
+]);
+
+const escapeHtml=value=>text(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+function openUkrStatus01692(root,g,save){
+ if(root.querySelector('#ukr-post-status-modal'))return;
+ const og=clean(g.head.orderGroup),currentStatus=clean(g.head.status);
+ const selected=UKR_POST_STATUSES.includes(currentStatus)?currentStatus:'Створено ТТН УП';
+ const radioName='ukr-status-'+Date.now(),modal=el('div','fixed inset-0 z-[20000] flex items-center justify-center bg-black/70 p-4');modal.id='ukr-post-status-modal';
+  modal.innerHTML = `
+    <div class="w-full max-w-md rounded-2xl border border-sky-500/40 bg-zinc-950 p-5 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="ukr-status-title">
+      <div class="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h3 id="ukr-status-title" class="text-lg font-semibold text-sky-200">Статус Укрпошти</h3>
+          <p class="mt-1 text-xs text-zinc-400">Замовлення ${escapeHtml(og)}. Оберіть новий ручний статус.</p>
+        </div>
+        <button type="button" data-ukr-close class="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-700 text-zinc-300 hover:bg-zinc-800" aria-label="Закрити">×</button>
+      </div>
+
+      <div class="space-y-2">
+        ${UKR_POST_STATUSES.map(status => `
+          <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2.5 hover:border-sky-500/50 hover:bg-sky-950/30">
+            <input type="radio" name="${radioName}" value="${escapeHtml(status)}" ${status === selected ? 'checked' : ''} class="h-4 w-4 accent-sky-500">
+            <span class="inline-flex items-center gap-2 text-sm text-sky-200">
+              <span class="h-2 w-2 rounded-full bg-sky-400"></span>
+              ${escapeHtml(status)}
+            </span>
+          </label>`).join('')}
+      </div>
+
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" data-ukr-cancel class="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">Скасувати</button>
+        <button type="button" data-ukr-save class="rounded-lg border border-sky-500/50 bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500">Зберегти</button>
+      </div>
+    </div>`;
+
+  let saving=false;
+ const close=()=>{if(!saving)modal.remove();};
+ modal.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});
+ modal.addEventListener('click',async e=>{
+  if(e.target===modal||e.target.closest('[data-ukr-close],[data-ukr-cancel]')){close();return;}
+  const button=e.target.closest('[data-ukr-save]');if(!button||saving)return;
+  const status=modal.querySelector('input:checked')?.value;if(!UKR_POST_STATUSES.includes(status))return;
+  saving=true;for(const n of modal.querySelectorAll('button,input'))n.disabled=true;button.textContent='Збереження…';
+  try{await save({orderGroup:og,expectedStatus:currentStatus,expectedTtn:clean(g.head.ttn).replace(/\s+/g,''),status});}finally{saving=false;modal.remove();}
+ });
+ root.append(modal);modal.querySelector('input:checked')?.focus();
+}
+
+export function initAllOrders(root,rows,{writeTtn=null,writeUkrStatus=null,reload=()=>{},isCurrent=()=>true,state=null,openOrder=null}={}){
  let writing=false;
+ function ukrStatus(g){const badge=statusBadge(g.head);if(writeUkrStatus&&/^\d{1,20}$/.test(clean(g.head.orderGroup))&&/^\d{12}$/.test(clean(g.head.ttn).replace(/\s+/g,''))){badge.setAttribute('role','button');badge.tabIndex=0;badge.title='Змінити статус Укрпошти';const open=e=>{e.stopPropagation();e.preventDefault();if(!writing)openUkrStatus01692(root,g,saveStatus);};badge.onclick=open;badge.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')open(e);};}return badge;}
+ async function saveStatus(input){
+  if(writing||!isCurrent())return;writing=true;
+  try{let result,error;try{result=await writeUkrStatus(input);}catch(e){error=e;}
+   if(!isCurrent())return;let fresh;try{fresh=await reload();}catch{}if(!isCurrent())return;
+   const matched=Array.isArray(fresh)&&groupOrders(fresh).find(g=>clean(g.head.orderGroup)===input.orderGroup);
+   if(error&&(!matched||clean(matched.head.status)!==input.status||clean(matched.head.ttn).replace(/\s+/g,'')!==input.expectedTtn))alert('Не вдалося підтвердити зміну статусу. Перевірте дані перед повторною спробою. ['+error.message+']');
+   else if(result?.ok&&!Array.isArray(fresh))alert('Статус збережено. Оновіть таблицю.');
+  }finally{writing=false;}
+ }
  async function editTtn(g){
   if(!writeTtn||writing)return;
   const r=g.head,entered=prompt('Введіть номер ТТН:',clean(r.ttn));
@@ -135,7 +203,7 @@ export function initAllOrders(root,rows,{writeTtn=null,reload=()=>{},isCurrent=(
  const opened=new Set(state?.opened||[]);
  function draw(){const cols=order.filter(k=>visible[k]).map(k=>fields.find(f=>f[0]===k));widget.classList.toggle('ao-fit-width',!scroll);const template=cols.map(f=>scroll?`minmax(${f[2]*.65}px,${f[2]}fr)`:`minmax(0,${f[2]}fr)`).join(' ');const minWidth=scroll?cols.reduce((n,f)=>n+f[2]*.65,0)+12*(cols.length-1)+32:0;head.style.gridTemplateColumns=template;head.style.minWidth=minWidth+'px';head.replaceChildren(...cols.map(f=>el('div','',f[1])));body.replaceChildren();const q=search.value.trim().toLocaleLowerCase('uk');const filtered=groups.filter(g=>date.matches(g.head.createdAt)&&manager.matches(clean(g.head.manager)||'__EMPTY__')&&statuses.matches(canonStatus(g.head.status))&&(!q||g.rows.some(r=>Object.values(r).some(v=>text(v).toLocaleLowerCase('uk').includes(q)))));count.textContent='Усі замовлення - '+filtered.length;
  for(const g of filtered){const r=g.head,wrap=el('div'),row=el('button','order-row');row.type='button';row.dataset.row='';row.style.gridTemplateColumns=template;row.style.minWidth=minWidth+'px';row.setAttribute('aria-expanded',String(opened.has(g.key)));
- for(const [k] of cols){const cell=el('div');switch(k){case 'id':cell.textContent=r.id||'—';break;case 'id_zm':cell.textContent=r.id_manager||'—';break;case 'imya_m':cell.append(managerBadge(r.manager));break;case 'recipient':cell.append(el('span','',r.surname||r.recipient||'—'));if(r.surname&&r.name)cell.append(el('span','ao-recipient-first',r.name));break;case 'city':cell.textContent=r.city||'—';break;case 'date':cell.textContent=dateLabel(r.createdAt)||'—';break;case 'ttn':ttnCell(cell,r.ttn,writeTtn&&/^\d{1,20}$/.test(clean(r.orderGroup))?()=>editTtn(g):null);break;case 'status':cell.append(statusBadge(r));break;case 'send':cell.append(disabled('➤','Telegram'),disabled('НП','Нова пошта'));break;case 'note':if(r.note)cell.append(el('span','ao-note','ПРИМІТКА'));break;default:cell.textContent=r[k]||'—';}row.append(cell);}
+ for(const [k] of cols){const cell=el('div');switch(k){case 'id':cell.textContent=r.id||'—';break;case 'id_zm':cell.textContent=r.id_manager||'—';break;case 'imya_m':cell.append(managerBadge(r.manager));break;case 'recipient':cell.append(el('span','',r.surname||r.recipient||'—'));if(r.surname&&r.name)cell.append(el('span','ao-recipient-first',r.name));break;case 'city':cell.textContent=r.city||'—';break;case 'date':cell.textContent=dateLabel(r.createdAt)||'—';break;case 'ttn':ttnCell(cell,r.ttn,writeTtn&&/^\d{1,20}$/.test(clean(r.orderGroup))?()=>editTtn(g):null);break;case 'status':cell.append(ukrStatus(g));break;case 'send':cell.append(disabled('➤','Telegram'),disabled('НП','Нова пошта'));break;case 'note':if(r.note)cell.append(el('span','ao-note','ПРИМІТКА'));break;default:cell.textContent=r[k]||'—';}row.append(cell);}
  const details=el('div');details.dataset.details='';details.hidden=!opened.has(g.key);if(!details.hidden)details.append(orderDetails(g,openOrder&&/^\d{1,20}$/.test(clean(g.head.orderGroup))?openOrder:null));row.onclick=()=>{if(details.hidden){opened.add(g.key);details.replaceChildren(orderDetails(g,openOrder&&/^\d{1,20}$/.test(clean(g.head.orderGroup))?openOrder:null));details.hidden=false;}else{opened.delete(g.key);details.hidden=true;details.replaceChildren();}row.setAttribute('aria-expanded',String(!details.hidden));};wrap.append(row,details);body.append(wrap);}
  if(!filtered.length)body.append(el('div','ao-empty','Немає записів'));}
  search.addEventListener('input',draw);for(const d of widget.querySelectorAll('.ao-popup')){d.addEventListener('toggle',()=>{if(d.open)for(const other of widget.querySelectorAll('.ao-popup[open]'))if(other!==d)other.open=false;});}widget.addEventListener('click',e=>{for(const d of widget.querySelectorAll('.ao-popup[open]'))if(!d.contains(e.target))d.open=false;});widget.addEventListener('keydown',e=>{if(e.key==='Escape')for(const d of widget.querySelectorAll('.ao-popup[open]'))d.open=false;});draw();
