@@ -13,3 +13,15 @@ export async function readOrders01684(signal){
 }
 const messages={CRM_SOURCE_COLLISION_01685:'Однакові ID тестової та робочої таблиць. Читання заблоковано.',CRM_TEST_DATA_DISABLED_01684:'Власник ще не ввімкнув тестове джерело даних.',CRM_SHEETS_NOT_CONFIGURED_01684:'На Render ще не налаштовано тестову Google таблицю.',CRM_SHEETS_CREDENTIALS_INVALID_01684:'Перевірте ключ сервісного облікового запису на Render.',CRM_SHEETS_UPSTREAM_FAILED_01684:'Не вдалося прочитати Google Sheets. Перевірте доступ сервісного акаунта та Sheets API.',CRM_ORDERS_READ_DENIED_01684:'Доступ до замовлень відкликано.'};
 export function dataError01684(e){return (messages[e?.message]||'Не вдалося завантажити дані.')+' ['+(e?.message||'UNKNOWN')+']';}
+
+// Original TTN prompt uses this authenticated server operation only.
+export async function writeTtn01690(input){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();
+ if(!token||!scope?.storeId)throw new Error('CRM_AUTH_REQUIRED_01684');
+ let res;try{res=await fetch(ssoApiBase01581()+'/crm-data/ttn',{method:'POST',headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,'content-type':'application/json'},body:JSON.stringify(input),cache:'no-store',signal:AbortSignal.timeout(90000)});}catch(e){logCrm01587('crm.ttn.network-error',{route:'/crm-data/ttn',reason:crmLogErrorCode01587(e)});throw e;}
+ const data=await res.json().catch(()=>({}));
+ logCrm01587('crm.ttn.response',{route:'/crm-data/ttn',httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error),requestId:data.requestId});
+ if(!res.ok)throw new Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01690'||data.ok!==true)throw new Error('CRM_TTN_INVALID_RESPONSE_01690');
+ return data;
+}

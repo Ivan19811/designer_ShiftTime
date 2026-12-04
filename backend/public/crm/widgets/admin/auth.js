@@ -57,11 +57,12 @@ async function retrySso01585(){
 
 const getToken=()=>token||sessionStorage.getItem(TOKEN_KEY)||'';
 function updateSession(payload){
+ const previous=JSON.stringify([token,user?.id,scope?.storeId,scope?.role]);
  token=String(payload?.token||'');scope=payload?.scope||null;
  user=token&&payload?.user?Object.freeze({...payload.user,uid:payload.user.id,roles:[scope?.role||'user'],scope}):null;
  if(token&&scope?.storeId&&user?.id){sessionStorage.setItem(TOKEN_KEY,token);sessionStorage.setItem(SCOPE_KEY,JSON.stringify({storeId:scope.storeId,userId:user.id}));}else{token='';user=null;scope=null;sessionStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(SCOPE_KEY);}
  logCrm01587('auth.session.changed',{authenticated:!!user,hasToken:!!token,status:!!user?'authenticated':'anonymous'});
- window.dispatchEvent(new CustomEvent('st:crm-auth-changed-01581',{detail:{authenticated:!!user,userId:user?.id||'',storeId:scope?.storeId||''}}));
+ if(previous!==JSON.stringify([token,user?.id,scope?.storeId,scope?.role]))window.dispatchEvent(new CustomEvent('st:crm-auth-changed-01581',{detail:{authenticated:!!user,userId:user?.id||'',storeId:scope?.storeId||''}}));
  refreshUi();
  return user;
 }
@@ -178,13 +179,6 @@ export function initAuth({onAuth,headerTargets}={}){
     location.assign(href);return;
   }
   if(!node.closest('#user-menu'))show('global-user-dropdown',false);
- });
- let lastFocusCheck01581=0;
- window.addEventListener('focus',()=>{
-   const now=Date.now();if(!getToken()||now-lastFocusCheck01581<4000)return;
-   lastFocusCheck01581=now;
-   const prior=getToken(),saved=JSON.parse(sessionStorage.getItem(SCOPE_KEY)||'null'),previousRole=scope?.role;
-   void api('/auth/crm-session',{auth:true}).then(restored=>{if(getToken()!==prior)return;if(restored.user?.id!==saved?.userId||restored.scope?.storeId!==saved?.storeId||restored.scope?.userId!==saved?.userId)throw new Error('CRM_IDENTITY_MISMATCH_01682');updateSession({...restored,token:prior});if(previousRole!==restored.scope.role)location.reload();}).catch(()=>{if(getToken()===prior){updateSession(null);if(previousRole==='owner')location.reload();}});
  });
  window.addEventListener('components:loaded',()=>{mountCrmLog01587();refreshUi();});
  window.addEventListener('st:crm-retry-sso-01585',()=>{void retrySso01585();});

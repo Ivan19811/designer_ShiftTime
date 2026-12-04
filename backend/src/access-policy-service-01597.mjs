@@ -2,6 +2,7 @@ import {currentDelegatedModules01613C4,modulePermissions01613C4} from './delegat
 // 01597 · Site/store-scoped role catalog, management, and read-only grant projection.
 // Not yet wired into legacy write endpoints (01600); do not represent the preview as enforcement.
 import crypto from 'node:crypto';
+import {CRM_PERMISSION_CHANNEL_01690A} from './crm-permission-events-01690a.mjs';
 import {projectOwnNavigation01599} from './access-visibility-core-01599.mjs';
 import {accessCatalog01597,assertAccessPolicyManager01597,mergeAccessGrants01597,normalizeAccessRoleInput01597,normalizeAccessAssignment01597,normalizeCrmPermissions01677,normalizeSharedRoleInput01677,CRM_PERMISSIONS_01677} from './access-policy-core-01597.mjs';
 const clean=v=>String(v??'').trim();
@@ -91,6 +92,7 @@ export function createAccessPolicyService01597({run=defaultRun}={}){
           if(!active.rowCount)await c.query(`INSERT INTO platform_role_assignments_01597(id,account_id,role_id,membership_id,store_id,site_id,scope_kind,assigned_by_user_id) VALUES($1,$2,$3,$4,$5,NULL,'crm',$6)`,[uid('agrant'),scope.accountId,id,membershipId,scope.storeId,actor]);
         }
         await audit(c,scope,actor,'access.crm.update',membershipId,{before,after:permissions});
+        if(JSON.stringify([...before].sort())!==JSON.stringify([...permissions].sort()))await c.query('SELECT pg_notify($1,$2)',[CRM_PERMISSION_CHANNEL_01690A,JSON.stringify({storeId:scope.storeId,userId:m.user_id})]);
         await c.query('COMMIT');return {stage:'01677',membershipId,storeId:scope.storeId,permissions};
       }catch(e){await c.query('ROLLBACK');throw e;}});
     },
