@@ -34,7 +34,18 @@ const read=(group,signal)=>request(group,null,signal);
 const write=(group,revision,customer)=>request(group,{orderGroup:group,revision,customer});
 const fragmentPaths=['components/widgets/header-orders.html','pages/order.html','pages/nova-poshta.html','widgets/nova-poshta/components/forms/form-customer.html','widgets/nova-poshta/components/forms/form-address.html','widgets/nova-poshta/components/forms/np-address-original-01691.html'];
 export function clearContactForm01691(){document.getElementById('crm-order-contact-style-01691')?.remove();document.getElementById('crm-order-original-style-01691')?.remove();if(typeof window.__headerTabsResizeHandler==='function'){window.removeEventListener('resize',window.__headerTabsResizeHandler);window.__headerTabsResizeHandler=null;}document.body.classList.remove('order-note-modal-open');}
-function stylesheet(id,href){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href=href;document.head.append(link);}
+// Styles must finish loading before inserting any order form fragment.
+function stylesheet(id,href,signal){
+ return new Promise((resolve,reject)=>{
+  const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href=href;
+  if(signal.aborted){reject(signal.reason);return;}
+  const finish=error=>{clearTimeout(timer);signal.removeEventListener('abort',abort);link.onload=link.onerror=null;if(error){link.remove();reject(error);}else resolve(link);};
+  const abort=()=>finish(signal.reason||Error('CRM_STYLE_ABORTED'));
+  const timer=setTimeout(()=>finish(Error('CRM_STYLE_LOAD_TIMEOUT')),20000);
+  link.onload=()=>finish();link.onerror=()=>finish(Error('CRM_STYLE_LOAD_FAILED'));
+  signal.addEventListener('abort',abort,{once:true});document.head.append(link);
+ });
+}
 function setFragment(target,html){const doc=new DOMParser().parseFromString(html,'text/html');doc.querySelectorAll('script,link,iframe,object,embed').forEach(n=>n.remove());target.replaceChildren(...Array.from(doc.body.childNodes));}
 export async function mountContactForm01691(root,{group,policy,signal,isCurrent,back}){
  const preview=!group;
@@ -42,7 +53,8 @@ export async function mountContactForm01691(root,{group,policy,signal,isCurrent,
  root.textContent='Завантаження замовлення…';
  const [data,fragments]=await Promise.all([preview?readCatalog(signal):read(group,signal),Promise.all(fragmentPaths.map(async path=>{const res=await fetch(path,{signal,cache:'no-store'});if(!res.ok)throw Error('CRM_PAGE_LOAD_FAILED');return res.text();}))]);
  if(!isCurrent())return;
- stylesheet('crm-order-contact-style-01691','css/order-form-01691.css');stylesheet('crm-order-original-style-01691','widgets/order/CSS/main.css');
+ await Promise.all([stylesheet('crm-order-contact-style-01691','css/order-form-01691.css',signal),stylesheet('crm-order-original-style-01691','widgets/order/CSS/main.css',signal)]);
+ if(!isCurrent()||signal.aborted)return;
  setFragment(root,fragments[0]);const q=id=>root.querySelector('#'+id);
  setFragment(q('tovar'),fragments[1]);setFragment(q('nova-poshta'),fragments[2]);setFragment(q('form-customer-block'),fragments[3]);setFragment(q('form-address-block'),fragments[4]);setFragment(q('nova-poshta-widget'),fragments[5]);
  if(preview){

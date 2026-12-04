@@ -4,7 +4,17 @@ export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraf
  const draft = new Map();
  const draftStorage={getItem:k=>draft.get(k)??null,setItem:(k,v)=>draft.set(k,String(v)),removeItem:k=>draft.delete(k)};
  const P={get:(r,h)=>r[data.colIdx.map[String(h).toLowerCase()]]};
- let order=[],total=0,opisBound=false;
+ let order=[],opisBound=false;
+// красиво форматує підпис розміру з одиницею
+function formatSizeLabel(size, unit) {
+  const u = String(unit || '').trim();
+  if (!u) return String(size);
+  // спеціальний кейс для "d" → "d50"
+  if (/^d$/i.test(u)) return `d${size}`;
+  return `${size} ${u}`; // звичайний кейс → "50 см", "10 шампурів"
+}
+
+
 const ORDER_NOTE_LS_KEY = 'crm.orderNote.v1';
 
 function readOrderNote() {
@@ -202,16 +212,6 @@ function getUnitForSubcategory(subcategory, allData) {
   return String(raw || '').trim(); // приклади: "см", "шампурів", "d"
 }
 
-// красиво форматує підпис розміру з одиницею
-function formatSizeLabel(size, unit) {
-  const u = String(unit || '').trim();
-  if (!u) return String(size);
-  // спеціальний кейс для "d" → "d50"
-  if (/^d$/i.test(u)) return `d${size}`;
-  return `${size} ${u}`; // звичайний кейс → "50 см", "10 шампурів"
-}
-
-
            //=============== Виведення блоку діаметріва =================================
 
 function renderSizesForSub(sub) {
@@ -233,27 +233,7 @@ function renderSizesForSub(sub) {
       // показати релевантні аксесуари (передаємо unit, щоб у заголовку теж було красиво)
       showAccessoriesBySize(sub, size, data, unit, category);
 
-      // додати основний товар у кошик
-      const fullData = data.full || [];
-      const match = fullData.find(row => {
-        const subc   = String(P.get(row,'Підкатегорія') || '');
-        const sz     = P.get(row,'Розмір');
-        const marker = String(P.get(row,'Аксесуари Категорії') || '').toUpperCase();
-        return subc === sub && String(P.get(row,'Категорія'))===category && _norm(sz)===_norm(size) && !marker.includes('АКСЕСУАРИ') && marker!=='ДОДАТКОВО';
-      });
-
-      if (match) {
-        const name     = P.get(match,'Підкатегорія');
-        const diameter = P.get(match,'Розмір');
-        const price = parsePrice(P.get(match,'Вартість')); // або parsePrice(match[12]) якщо ще на індексах
-        // ⬇️ у замовлення кладемо відформатований підпис розміру
-        
-        
-       const priceNum = parsePrice(P.get(match,'Вартість')); // поверне число або null
-        order.unshift({ name, size: formatSizeLabel(diameter, unit), price: priceNum ?? 0 });
-        if (priceNum != null) total += priceNum;
-        updateOrderView();
-      }
+      // Вибір розміру лише відкриває картки. Запис у чернетку — тільки кнопкою «Додати».
 
       // сховати блок кнопок розмірів і показати активний чіп
       document.getElementById("sizeSubcategoryBlock").style.display = "none";
@@ -853,14 +833,15 @@ function showAccessoriesBySize(subcategory, size, allData, unit, category) {
   if (mainRow) {
     const mainSub   = getSub(mainRow);
     const mainSize  = getSize(mainRow);
-    const mainPrice = Number(getPrice(mainRow));
+    const mainPrice = parsePrice(getPrice(mainRow));
+    const mainLabel = formatSizeLabel(mainSize, getByHeader(mainRow,'Найменування') || unit);
 
     const mainCard = document.createElement("div");
     styleMainCard(mainCard); // ✅ стилі основного товару
 
     const title = document.createElement("div");
     title.style.fontWeight = "bold";
-    title.textContent = `${mainSub} — d${mainSize} — ${mainPrice} грн`;
+    title.textContent = `${mainSub} — ${mainLabel} — ${mainPrice ?? "—"} грн`;
 
   const btn = document.createElement("button");
 btn.textContent = "Додати";
@@ -875,10 +856,10 @@ btn.style.whiteSpace = 'nowrap';
 
 
 
+    btn.disabled = mainPrice === null;
     btn.onclick = () => {
-      order.push({ name: mainSub, size: mainSize, price: mainPrice });
-
-      if (!Number.isNaN(mainPrice)) { total += mainPrice; }
+      if (mainPrice === null) return;
+      order.push({ name: mainSub, size: mainLabel, price: mainPrice });
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
       if (typeof showExtraOptions === 'function') showExtraOptions(mainSub, mainSize, allData, selectedCategory);
@@ -893,7 +874,7 @@ btn.style.whiteSpace = 'nowrap';
   matches.forEach((row, i) => {
     const sub      = getSub(row);
     const diameter = getSize(row);
-    const price    = Number(getPrice(row));
+    const price    = parsePrice(getPrice(row));
 
     const card = document.createElement("div");
     // після: const card = document.createElement("div");
@@ -925,10 +906,11 @@ btn.style.alignSelf = "center";
 
 
 
+    btn.disabled = price === null;
     btn.onclick = () => {
+      if (price === null) return;
       order.push({ name: sub, size: diameter, price });
 
-      if (!Number.isNaN(price)) { total += price; }
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
       if (typeof showExtraOptions === 'function') showExtraOptions(sub, diameter, allData, selectedCategory);
@@ -1052,7 +1034,7 @@ function showExtraOptions(subcategory, size, allData, category) {
   extras.forEach(row => {
     const sub      = getSub(row);
     const diameter = getSizeV(row);
-    const price    = Number(getPrice(row));
+    const price    = parsePrice(getPrice(row));
 
     const card = document.createElement("div");
     card.classList.add("extra-card");               // ← маркер картки (щоб можна було чистити тільки їх)
@@ -1125,7 +1107,9 @@ function showExtraOptions(subcategory, size, allData, category) {
       inputWrapper.appendChild(input);
     });
 
+    btn.disabled = price === null;
     btn.onclick = () => {
+      if (price === null) return;
       btn.id = "add_description";
 
       let currentCounter = parseInt(draftStorage.getItem('descriptionCounter') || '1', 10);
@@ -1147,7 +1131,6 @@ function showExtraOptions(subcategory, size, allData, category) {
       const orderIndex = order.length - 1;
       inputWrapper.dataset.index = orderIndex;
 
-      if (!Number.isNaN(price)) total += Number(price);
       updateOrderView && updateOrderView();
       reattachOpisHandlers && reattachOpisHandlers();
 
@@ -1386,7 +1369,7 @@ document.getElementById('deliveryBtn').addEventListener('click', () => {   // П
 
 function parsePrice(v) {
   if (typeof v === 'number') return v;
-  if (v == null) return null;
+  if (v == null || String(v).trim() === '') return null;
   let s = String(v)
     .replace(/грн|uah|₴/gi, '')
     .replace(/\s/g, '')
