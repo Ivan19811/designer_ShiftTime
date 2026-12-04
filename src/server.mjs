@@ -1,3 +1,6 @@
+import {readCrmSessionTarget01685} from './crm-session-environment-01685.mjs';
+import {createCrmSecureData01684} from './crm-secure-data-01684.mjs';
+import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
 import {commitFastCatalog01624H} from './commerce-snapshot-service.mjs';
 import http from 'node:http';
@@ -63,7 +66,7 @@ import {revealMessengerPhone01611C} from './messenger-contact-reveal-01611c.mjs'
 import {limitCustomerAuth01595} from './site-customer-account-core-01595.mjs';
 import {startSiteCustomerFlow01595,flowPublicInfo01595,finishHostedIdentity01595,finishHostedIdentityFromSso01611F,exchangeSiteCustomerCode01595} from './site-customer-flow-01595.mjs';
 import {assertPlatformSuperadmin01592} from './platform-user-registry-core-01592.mjs';
-import {createSsoHandoff01581,establishSso01581,authorizeSso01581,ssoUserFromCookie01611F,exchangeSso01581} from './sso-service-01581.mjs';
+import {createSsoHandoff01581,establishSso01581,authorizeSso01581,ssoUserFromCookie01611F,exchangeSso01581,exchangeCrmHandoff01682,loginCrmDirect01682,restoreCrmSession01682} from './sso-service-01581.mjs';
 import {ssoCookieHeader01581,clearSsoCookie01581,appendSsoCallback01581,validState01581} from './sso-core-01581.mjs';
 import {buildAuthSessionResponse01089} from './auth-session-response-01089.mjs';
 import {requestPasswordReset01612A,completePasswordReset01612A,limitResetRequest01612A} from './password-reset-01612a.mjs';
@@ -140,7 +143,7 @@ import {getSiteGrowthAnalytics01228} from './site-growth-service-01228.mjs';
 import {runTrafficContext01201,updateTrafficContext01201,updateAuthenticatedTrafficContext01204} from './traffic-integration-01201.mjs';
 import {resolvePublishedSiteTrafficIdentity01203} from './published-site-identity-01203.mjs';
 function pathParts(url){return new URL(url,'http://localhost').pathname.split('/').filter(Boolean).map(decodeURIComponent);}
-function setScopeHeaders(res,scope,rid){res.setHeader('x-st-backend-release','01658');res.setHeader('x-st-request-id',rid);res.setHeader('x-st-account-id',scope.accountId);res.setHeader('x-st-workspace-id',scope.workspaceId);res.setHeader('x-st-store-id',scope.storeId);}
+function setScopeHeaders(res,scope,rid){res.setHeader('x-st-backend-release','01661');res.setHeader('x-st-request-id',rid);res.setHeader('x-st-account-id',scope.accountId);res.setHeader('x-st-workspace-id',scope.workspaceId);res.setHeader('x-st-store-id',scope.storeId);}
 function sameTrafficTenant01203(a={},b={}){return String(a.accountId||'')===String(b.accountId||'')&&String(a.workspaceId||'')===String(b.workspaceId||'')&&String(a.storeId||'')===String(b.storeId||'');}
 function sendGoogleOAuthPopup01398(res,{ok=false,code='',targetOrigin=''}={}){const origin=String(targetOrigin||'').trim()||'*',message=JSON.stringify({type:'st:google-sheets-oauth:01398',ok:!!ok,code:String(code||'')}).replace(/</g,'\u003c'),target=JSON.stringify(origin).replace(/</g,'\u003c'),body=`<!doctype html><meta charset=\"utf-8\"><script>try{window.opener&&window.opener.postMessage(${message},${target})}catch{};try{window.close()}catch{}</script>`;res.writeHead(ok?200:400,{'content-type':'text/html; charset=utf-8','content-length':Buffer.byteLength(body),'cache-control':'no-store'});res.end(body);}
 async function resolveRequestPublishedTrafficIdentity01203(req){const token=String(req?.headers?.['x-st-site-token']||'').trim();return token?resolvePublishedSiteTrafficIdentity01203(token):null;}
@@ -164,6 +167,7 @@ async function crmStatic01581(req,res,parts){
   if(!types[ext])return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});
   try{const data=await readFile(new URL('../public/crm/'+target,import.meta.url));res.writeHead(200,{'content-type':types[ext],'cache-control':ext==='.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-length':data.length});return req.method==='HEAD'?res.end():res.end(data);}catch(e){if(e.code==='ENOENT'||e.code==='EISDIR')return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});throw e;}
 }
+const secureCrmData01684=createCrmSecureData01684({withWriteLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{await c.query("SELECT pg_advisory_xact_lock(1690, 1)");return fn();}),sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
 async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOrigin);if(req.method==='OPTIONS')return sendNoContent(res,204);res.setHeader('x-st-request-id',rid);const p=pathParts(req.url);
   if(p[0]==='crm'){if(p.length===1&&new URL(req.url,'http://localhost').pathname==='/crm')return ssoRedirect01581(res,'/crm/');return crmStatic01581(req,res,p);}
   // 01595 · Hosted ShiftTime ID only; user passwords must not be entered on merchant pages.
@@ -362,6 +366,11 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const established=await establishSso01581(form.get('ticket')||'',{clientId,redirectUri});
     return ssoRedirect01581(res,established.redirectUri,{cookie:ssoCookieHeader01581(established.sessionId,process.env.SSO_COOKIE_SECRET,ssoCookieConfig01581(req))});
   }
+  if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-status'&&p.length===4)return sendJson(res,200,await crmConnectionStatus01683(new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
+  if(p[2]==='auth'&&p[3]==='sso'&&p[4]==='crm-handoff-exchange'&&req.method==='POST'){
+    const out=await exchangeCrmHandoff01682(await readJson(req,{limit:2048}));
+    return sendJson(res,200,{...out,stage:'01683',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
+  }
   if(p[2]==='auth'&&p[3]==='sso'&&p[4]==='exchange'&&req.method==='POST'){
     const out=await exchangeSso01581(await readJson(req,{limit:2048}));
     return sendJson(res,200,{...out,stage:'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
@@ -369,6 +378,10 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='register'){
     const out=await registerUser01084(await readJson(req));
     return sendJson(res,201,{token:out.token,expiresAt:out.expiresAt,user:out.user,scope:out.scope,stage:'01084',requestId:rid},{...ssoLoginCookie01581(req,out.sessionId),'cache-control':'no-store'});
+  }
+  if(req.method==='POST'&&p[2]==='auth'&&p[3]==='crm-login'&&p.length===4){
+    const out=await loginCrmDirect01682(await readJson(req,{limit:4096}));
+    return sendJson(res,200,{...out,stage:'01683',requestId:rid},{'cache-control':'no-store'});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='login'){
     const out=await loginUser01084(await readJson(req));
@@ -430,13 +443,19 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const u=new URL(req.url,'http://localhost');try{const out=await completeGoogleSheetsOAuth01398({code:u.searchParams.get('code')||'',state:u.searchParams.get('state')||'',error:u.searchParams.get('error')||''});return sendGoogleOAuthPopup01398(res,{ok:true,code:'connected',targetOrigin:out.returnOrigin});}catch(e){return sendGoogleOAuthPopup01398(res,{ok:false,code:e?.code||e?.message||'oauth_failed',targetOrigin:e?.returnOrigin||''});}
   }
   const session=await authenticateRequest(req);
+  if(p[2]==='crm-data'&&p.length===4){
+    res.setHeader('cache-control','private, no-store');
+    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='ttn'&&req.method==='POST'?await readJson(req,{limit:2048}):undefined});
+    return sendJson(res,200,data,{'cache-control':'private, no-store'});
+  }
+  if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-session'&&p.length===4)return sendJson(res,200,await restoreCrmSession01682(session,req.headers['x-st-store-id'],new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='sso'&&p[4]==='logout-all'){
     const count=await revokeAllUserSessions01084(session.userId);
     return sendJson(res,200,{ok:true,revoked:count,stage:'01581',requestId:rid},{'cache-control':'no-store','set-cookie':clearSsoCookie01581(ssoCookieConfig01581(req))});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='sso'&&p[4]==='handoff'){
     const out=await createSsoHandoff01581(session,await readJson(req,{limit:2048}));
-    return sendJson(res,200,{...out,stage:'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
+    return sendJson(res,200,{...out,stage:out.scope?'01683':'01581',requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
   }
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='activate-password'){const out=await activatePasswordForUser01084(session.userId,await readJson(req));return sendJson(res,200,{...out,stage:'01084',requestId:rid});}
   if(req.method==='POST'&&p[2]==='auth'&&p[3]==='logout'){await revokeSession01084(session.sessionId);return sendJson(res,200,{ok:true,stage:'01084',requestId:rid},{'set-cookie':clearSsoCookie01581(ssoCookieConfig01581(req))});}
@@ -482,7 +501,7 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     catch(error){
       // 01658: limited diagnostic metadata for failed site preflight; never log credentials or project body.
       if(error?.statusCode===403&&req.method==='POST'&&p[2]==='sites'&&p[4]==='revisions'&&p[6]==='prepare-owner-publish')
-        console.warn('[01658] owner-publish-preflight-denied',JSON.stringify({requestId:rid,route:'owner-prepare',method:'POST',code:String(error.code||error.message||'').slice(0,100),scopeRole:scope.role,siteId:p[3]||'',decisionPresent:!!protectedDecision01600,decisionAllowed:protectedDecision01600?.allowed===true,decisionPermission:protectedDecision01600?.permission||'',backendRelease:'01658'}));
+        console.warn('[01658] owner-publish-preflight-denied',JSON.stringify({requestId:rid,route:'owner-prepare',method:'POST',code:String(error.code||error.message||'').slice(0,100),scopeRole:scope.role,siteId:p[3]||'',decisionPresent:!!protectedDecision01600,decisionAllowed:protectedDecision01600?.allowed===true,decisionPermission:protectedDecision01600?.permission||'',backendRelease:'01661'}));
       if(error?.statusCode===403)try{await recordDeniedAccess01605C(scope,session.userId,{
         permission:error.permission||auditedAction01605?.permission||'site.pages.view',
         siteId:p[2]==='sites'&&p[3]?p[3]:''
@@ -537,6 +556,10 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     return sendJson(res,200,await accessPolicyService01597.myNavigation01599(scope,session.userId),{'cache-control':'private, no-store'});
   }
   // 01597 · Self-only projected custom grants. Never accepts a client-supplied actor ID.
+  if(p[2]==='access'&&p[3]==='my-crm-permissions'&&p.length===4){
+    if(req.method!=='GET')return sendJson(res,405,{error:'ST_CRM_ACCESS_METHOD_01677',requestId:rid});
+    return sendJson(res,200,await accessPolicyService01597.myCrmAccess01677(scope,session.userId),{'cache-control':'private, no-store'});
+  }
   if(p[2]==='access'&&p[3]==='my-permissions'&&p.length===4){
     if(req.method!=='GET')return sendJson(res,405,{error:'ST_ACCESS_METHOD_DENIED_01597',requestId:rid});
     const u=new URL(req.url,'http://localhost');
@@ -994,6 +1017,13 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
         if(req.method==='POST'&&p[5]==='replace'&&p.length===6)return sendJson(res,200,await testWorkerRoleService01603.replace(scope,session.userId,await readJson(req,{limit:4096})));
       }
       if(req.method==='GET'&&action==='history'&&p.length===5)return sendJson(res,200,await listAccessHistory01605C(scope,Object.fromEntries(u.searchParams.entries())),{'cache-control':'private, no-store'});
+      if(action==='crm-connection'&&p.length===5){
+        if(req.method==='GET'||req.method==='PUT')return sendJson(res,200,await adminCrmConnection01683(scope,req.method==='PUT'?await readJson(req,{limit:2048}):undefined),{'cache-control':'no-store'});
+      }
+      if(action==='crm'&&id&&p.length===6){
+        if(req.method==='GET')return sendJson(res,200,await accessPolicyService01597.crmMemberAccess01677(scope,id),{'cache-control':'private, no-store'});
+        if(req.method==='PUT')return sendJson(res,200,await accessPolicyService01597.setCrmMemberAccess01677(scope,session.userId,id,await readJson(req,{limit:8192})),{'cache-control':'private, no-store'});
+      }
       if(req.method==='GET'&&action==='catalog'&&p.length===5)return sendJson(res,200,accessPolicyService01597.catalog(),{'cache-control':'private, no-store'});
       if(req.method==='GET'&&action==='roles'&&p.length===5)return sendJson(res,200,{stage:'01597',roles:await accessPolicyService01597.roles(scope)},{'cache-control':'private, no-store'});
       if(req.method==='POST'&&action==='roles'&&p.length===5)return sendJson(res,201,{stage:'01597',role:await accessPolicyService01597.createRole(scope,session.userId,await readJson(req,{limit:16384}))});

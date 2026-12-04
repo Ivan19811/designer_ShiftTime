@@ -2,7 +2,7 @@
 import {assertAccessPolicyManager01597} from './access-policy-core-01597.mjs';
 const allowed=Object.freeze({
  roles:['access.role.create','access.role.update'],
- assignments:['access.assignment.create','access.assignment.revoke'],
+ assignments:['access.assignment.create','access.assignment.revoke','access.crm.update'],
  test:['access.test_worker.enroll','access.test_worker.replace'],
  denied:['access.permission.denied']
 });
