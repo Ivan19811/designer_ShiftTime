@@ -859,7 +859,7 @@ btn.style.whiteSpace = 'nowrap';
     btn.disabled = mainPrice === null;
     btn.onclick = () => {
       if (mainPrice === null) return;
-      order.push({ name: mainSub, size: mainLabel, price: mainPrice });
+      order.push({ name: mainSub, size: mainSize, price: mainPrice });
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
       if (typeof showExtraOptions === 'function') showExtraOptions(mainSub, mainSize, allData, selectedCategory);
