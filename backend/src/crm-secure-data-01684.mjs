@@ -41,22 +41,51 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
  async function json(url,options){
   try{const res=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(15000)});if(!res.ok)throw new Error('upstream');return await res.json();}catch{throw err('CRM_SHEETS_UPSTREAM_FAILED_01684',502);}
  }
- async function token(credentials){
-  const ts=Math.floor(now()/1000);if(cached&&cached.email===credentials.client_email&&cached.keyId===credentials.private_key_id&&cached.until>ts+60)return cached.token;
-  let assertion;try{const unsigned=enc({alg:'RS256',typ:'JWT'})+'.'+enc({iss:credentials.client_email,scope:SCOPE,aud:GOOGLE_TOKEN_URL,iat:ts,exp:ts+3600});assertion=unsigned+'.'+createSign('RSA-SHA256').update(unsigned).end().sign(credentials.private_key,'base64url');}catch{throw err('CRM_SHEETS_CREDENTIALS_INVALID_01684',503);}
+ async function token(credentials,scope=SCOPE){
+  const ts=Math.floor(now()/1000);if(cached&&cached.scope===scope&&cached.email===credentials.client_email&&cached.keyId===credentials.private_key_id&&cached.until>ts+60)return cached.token;
+  let assertion;try{const unsigned=enc({alg:'RS256',typ:'JWT'})+'.'+enc({iss:credentials.client_email,scope,aud:GOOGLE_TOKEN_URL,iat:ts,exp:ts+3600});assertion=unsigned+'.'+createSign('RSA-SHA256').update(unsigned).end().sign(credentials.private_key,'base64url');}catch{throw err('CRM_SHEETS_CREDENTIALS_INVALID_01684',503);}
   const data=await json(GOOGLE_TOKEN_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...noStore},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});
   if(typeof data.access_token!=='string'||!data.access_token)throw err('CRM_SHEETS_UPSTREAM_FAILED_01684',502);
-  cached={email:credentials.client_email,keyId:credentials.private_key_id,token:data.access_token,until:ts+Math.min(3600,Number(data.expires_in)||300)};return cached.token;
+  cached={scope,email:credentials.client_email,keyId:credentials.private_key_id,token:data.access_token,until:ts+Math.min(3600,Number(data.expires_in)||300)};return cached.token;
  }
- return async({finance=false}={})=>{
+ const read=async({finance=false}={})=>{
   const {sheetId,credentials}=settings(),accessToken=await token(credentials);
   const url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent(RANGE)+'?valueRenderOption=FORMATTED_VALUE';
   const result=await json(url,{headers:{authorization:'Bearer '+accessToken,...noStore}});
   if(!result||typeof result!=='object'||Array.isArray(result))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
   return projectOrders01684(result.values===undefined?[]:result.values,{finance});
  };
+ read.writeTtn=async(input,recheck)=>{
+  if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
+  const {sheetId,credentials}=settings(),accessToken=await token(credentials,'https://www.googleapis.com/auth/spreadsheets');
+  const base='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values';
+  const headers={authorization:'Bearer '+accessToken,...noStore};
+  const readRaw=()=>json(base+'/'+encodeURIComponent(RANGE)+'?valueRenderOption=FORMATTED_VALUE',{headers});
+  const first=planTtnWrite01690((await readRaw()).values,input);
+  const second=planTtnWrite01690((await readRaw()).values,input);
+  if(JSON.stringify(first)!==JSON.stringify(second))throw err('CRM_ORDER_CONFLICT_01690',409);
+  await recheck();
+  if(second.data.length)await json(base+':batchUpdate',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data:second.data})});
+  return {ok:true,stage:'01690',ttn:second.ttn,post:second.post,status:second.status};
+ };
+ return read;
 }
-export function createCrmSecureData01684({restore,policy,readOrders,sessionTarget,env=process.env}={}){
+// Preserve original AW grouping and AN/AO/AP head/tail semantics. Refuse ambiguous groups.
+export function planTtnWrite01690(values,input){
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['orderGroup','expectedTtn','ttn'].includes(k)))throw err('CRM_TTN_INVALID_01690',400);
+ const group=str(input.orderGroup).trim(),ttn=str(input.ttn).replace(/\s+/g,''),expected=str(input.expectedTtn).replace(/\s+/g,'');
+ if(!/^\d{1,20}$/.test(group)||! /^(?:\d{12}|\d{14})$/.test(ttn)||typeof input.expectedTtn!=='string'||typeof input.ttn!=='string'||expected.length>32)throw err('CRM_TTN_INVALID_01690',400);
+ if(!Array.isArray(values)||values.some(r=>!Array.isArray(r)))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
+ const matches=values.map((r,i)=>({r,n:i+3})).filter(x=>str(x.r[48]).trim()===group);
+ if(!matches.length)throw err('CRM_ORDER_NOT_FOUND_01690',404);
+ const {r,n}=matches[0];
+ if(!str(r[0]).trim()||matches.slice(1).some((x,i)=>str(x.r[0]).trim()||x.n!==n+i+1))throw err('CRM_ORDER_AMBIGUOUS_01690',409);
+ const old=str(r[39]).replace(/\s+/g,'');if(old!==expected)throw err('CRM_ORDER_CONFLICT_01690',409);
+ const ukr=ttn.length===12,post=ukr?'Укрпошта':'Нова Пошта',status=old===ttn&&str(r[41]).trim()?str(r[41]):ukr?'Створено ТТН УП':'Комплектується';
+ const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
+ return {ttn,post,status,data};
+}
+export function createCrmSecureData01684({restore,policy,readOrders,sessionTarget,writeTtn,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -72,11 +101,20 @@ export function createCrmSecureData01684({restore,policy,readOrders,sessionTarge
   if(!grants.permissions.includes('crm.page.enter'))throw err('CRM_ENTRY_DENIED_01684');
   return {grants,target};
  }
- return async function({session,storeId,origin,operation,method}){
+ const writeEnabled=()=>env.CRM_TEST_TTN_WRITE_ENABLED_01690==='true';
+ const canWrite=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.all_orders')&&writeEnabled()&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet;
+ return async function({session,storeId,origin,operation,method,body}){
+  if(operation==='ttn'&&method==='POST'){
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canWrite(grants,target))throw err('CRM_TTN_WRITE_DENIED_01690');};
+   await check();
+   const write=async()=>{await check();return (writeTtn||readers.test.writeTtn)(body,check);};
+   if(typeof withWriteLock!=='function')throw err('CRM_TTN_LOCK_UNAVAILABLE_01690',503);
+   return withWriteLock(write);
+  }
   if(method!=='GET')throw err('CRM_READ_ONLY_01684',405);
   if(!['permissions','orders'].includes(operation))throw err('CRM_DATA_ROUTE_NOT_FOUND_01684',404);
   const {grants,target}=await authorize(session,storeId,origin);
-  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target]};
+  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target],canEditTtn:canWrite(grants,target)};
   if(!sourceSettings01685(env,target).enabled)throw err('CRM_TEST_DATA_DISABLED_01684',503);
   if(!grants.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);

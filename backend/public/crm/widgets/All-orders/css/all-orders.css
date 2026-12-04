@@ -738,12 +738,24 @@
 
 /* 01687: original toolbar semantics, no external scripts. */
 #ordersWidget .ao-popup summary{display:flex;align-items:center;justify-content:center;white-space:nowrap;gap:6px;}
-#ordersWidget .ao-popup summary:after{content:'▾';font-size:10px;}
+#ordersWidget .ao-popup:not(.ao-toolbar-control) summary:after{content:'▾';font-size:10px;}
 #ordersWidget .ao-popup .ao-settings-panel{background:#1b1c20;color:#f5f5f5;z-index:150;width:min(280px,80vw);max-height:65vh;overflow:auto;}
 #ordersWidget .ao-check-list{max-height:260px;overflow:auto;}
 #ordersWidget .ao-check{display:flex;gap:8px;align-items:center;padding:5px 3px;cursor:pointer;}
 #ordersWidget .ao-check input{accent-color:#16a34a;}
-#ordersWidget .ao-popup-actions{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #505157;padding-top:8px;margin-top:8px;}
+#ordersWidget .ao-popup-actions{display:flex;justify-content:space-between;gap:8px;margin-top:8px;}
+#ordersWidget .ao-inversion-section{border-top:1px solid #505157;padding-top:8px;margin-top:8px;}
+#ordersWidget .ao-status-panel .ao-popup-actions button{border:0;height:28px;border-radius:6px;padding:0 8px;background:#27272a;}
+#ordersWidget .ao-status-panel .ao-popup-actions button:first-child{background:transparent;color:#a1a1aa;padding-left:0;}
+#ordersWidget .ao-toolbar-control summary{width:34px;height:34px;padding:0;box-sizing:border-box;background:transparent;border:1px solid #71717a;border-radius:5px;font-size:17px;line-height:1;}
+#ordersWidget .ao-ttn-control{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:28px;height:28px;border-radius:4px;background:#27272a80;color:#e4e4e7;cursor:not-allowed;margin-left:8px;}
+#ordersWidget .ao-ttn-control svg{width:16px;height:16px;}
+#ordersWidget .ao-ttn-control.ao-ttn-ukr{border:1px solid #7dd3fc66;background:#082f4966;color:#7dd3fc;}
+#ordersWidget .ao-ttn-number.ao-ttn-ukr{color:#7dd3fc;font-weight:600;}
+#ordersWidget .ao-ttn-control.ao-ttn-invalid{border:1px solid #ef444466;color:#fca5a5;}
+#ordersWidget .ao-ttn-number.ao-ttn-invalid{color:#f87171;font-weight:600;}
+#ordersWidget .ao-ttn-up{font-size:9px;font-weight:700;}
+#ordersWidget .ao-ttn-control.ttn-add{width:auto;padding:0 8px;gap:4px;margin-left:0;}
 #ordersWidget .ao-date-field,#ordersWidget .ao-style-field{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;}
 #ordersWidget .ao-date-field input,#ordersWidget .ao-style-field input{color-scheme:dark;background:#111216;color:#fff;border:1px solid #777;border-radius:4px;max-width:140px;}
 #ordersWidget .ao-style-editor button{margin:4px;}
@@ -751,3 +763,17 @@
 #ordersWidget .ao-detail-top small{color:#b0a7b4;}
 #ordersWidget .ao-detail-heading{color:#da8d89;font-size:11px;text-transform:uppercase;}
 #ordersWidget .ow-items.ao-finance .ow-row{grid-template-columns:2fr .6fr 1.5fr 1.5fr .7fr .7fr .7fr;}
+
+#ordersWidget .ao-detail-identity{display:flex;align-items:center;gap:12px;}
+#ordersWidget .ao-detail-id{width:40px;height:40px;display:grid;place-items:center;background:#27272a;border-radius:12px;font-weight:600;}
+#ordersWidget .ao-finance-line,#ordersWidget .ao-progress-labels{display:flex;justify-content:space-between;gap:8px;}
+#ordersWidget .ao-progress-labels{font-size:12px;color:#a1a1aa;flex-wrap:wrap;}
+#ordersWidget .ao-progress-track{height:8px;border-radius:999px;background:#27272a;margin-top:8px;overflow:hidden;}
+#ordersWidget .ao-progress-bar{height:100%;border-radius:999px;background:#10b981;}
+#ordersWidget .ao-progress-ukr{background:#0ea5e9;}
+#ordersWidget .ao-detail-action{width:32px;height:32px;border-radius:50%;box-sizing:border-box;}
+#ordersWidget .ao-detail-action svg{width:16px;height:16px;}
+#ordersWidget .ao-scroll-settings-btn{width:34px;height:34px;padding:0;border:1px solid #71717a;border-radius:5px;background:transparent;color:#fff;font-size:17px;}
+[data-ao-scroll-settings-modal]{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#000b;padding:16px;}
+[data-ao-scroll-settings-modal] [role=dialog]{width:min(440px,94vw);background:#09090b;color:#f4f4f5;border:1px solid #3f3f46;border-radius:16px;padding:20px;box-shadow:0 20px 40px #0008;}
+[data-ao-scroll-settings-modal] [data-ao-scroll-option]{display:flex;justify-content:space-between;align-items:center;gap:16px;border:1px solid #3f3f46;border-radius:12px;padding:16px;}
