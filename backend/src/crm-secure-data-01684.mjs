@@ -19,13 +19,13 @@ export function sourceDiagnostics01685(env=process.env){
 }
 const noStore={'cache-control':'no-store'};
 const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
-export function projectOrders01684(values){
+export function projectOrders01684(values,{finance=false}={}){
  if(!Array.isArray(values)||values.some(r=>!Array.isArray(r)))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
- // Original listOrders_ mapping A:AW. Exclude purchase, margin, profit, settlement and unrelated finance fields.
+ // Original listOrders_ mapping A:AW. Return purchase, margin, sale and profit only for a finance-authorized session; never return settlements.
  const out=[];
  for(const r of values){if(!(r[0]||r[21]||r[22]||r[48]))continue;
   if(str(r[0]).trim().toUpperCase()==='ID' && str(r[21]).trim()==='Товар')continue;
-  out.push({id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
+  out.push({...(finance?{purchase:str(r[25]),margin_item:str(r[26]),sale:str(r[35]),profit:str(r[37])}:{}),id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
  }
  return out;
 }
@@ -48,12 +48,12 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
   if(typeof data.access_token!=='string'||!data.access_token)throw err('CRM_SHEETS_UPSTREAM_FAILED_01684',502);
   cached={email:credentials.client_email,keyId:credentials.private_key_id,token:data.access_token,until:ts+Math.min(3600,Number(data.expires_in)||300)};return cached.token;
  }
- return async()=>{
+ return async({finance=false}={})=>{
   const {sheetId,credentials}=settings(),accessToken=await token(credentials);
   const url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent(RANGE)+'?valueRenderOption=FORMATTED_VALUE';
   const result=await json(url,{headers:{authorization:'Bearer '+accessToken,...noStore}});
   if(!result||typeof result!=='object'||Array.isArray(result))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
-  return projectOrders01684(result.values===undefined?[]:result.values);
+  return projectOrders01684(result.values===undefined?[]:result.values,{finance});
  };
 }
 export function createCrmSecureData01684({restore,policy,readOrders,sessionTarget,env=process.env}={}){
@@ -80,10 +80,12 @@ export function createCrmSecureData01684({restore,policy,readOrders,sessionTarge
   if(!sourceSettings01685(env,target).enabled)throw err('CRM_TEST_DATA_DISABLED_01684',503);
   if(!grants.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);
-  const rows=await (readOrders?readOrders(target):readers[target]());
+  const finance=grants.permissions.includes('crm.page.finance_widget');
+  const rows=await (readOrders?readOrders(target):readers[target]({finance}));
   // Recheck permissions after upstream I/O, before returning private data.
   const {grants:fresh}=await authorize(session,storeId,origin);
   if(!fresh.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
-  return {stage:'01684',rows,readOnly:true};
+  const allowFinance=finance&&fresh.permissions.includes('crm.page.finance_widget');
+  return {stage:'01684',rows:allowFinance?rows:rows.map(({purchase,margin_item,sale,profit,...row})=>row),readOnly:true};
  };
 }
