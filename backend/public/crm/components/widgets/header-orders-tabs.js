@@ -20,72 +20,20 @@ export function initHeaderTabs(root = document) {
   const goods   = () => $('#tovar') || $('[data-panel="tovar"]');
   const nova    = () => $('#nova-poshta') || $('[data-panel="nova-poshta"], [data-panel="delivery"]');
 
-  // прибрати локальні скроли у віджетах
-  function stripOverflow(scope) {
-    $$('#tovar, #nova-poshta, #tovar *, #nova-poshta *', scope || root).forEach(el => {
-      if (!el.style) return;
-      if (/(auto|scroll)/i.test(el.style.overflow))  el.style.overflow  = '';
-      if (/(auto|scroll)/i.test(el.style.overflowY)) el.style.overflowY = '';
-      if (/(auto|scroll)/i.test(el.style.overflowX)) el.style.overflowX = '';
-      if (el.style.maxHeight) el.style.maxHeight = '';
-    });
-  }
-
-  // ───── viewport + wrap (шапка незалежна і завжди зверху) ─────
+  // Один природний flex-viewport під шапкою. Його висоту визначає
+  // оболонка CRM, яка вже резервує місце для фіксованого футера.
   function ensureViewportWrap() {
-    const tb = toolbar(), g = goods(), n = nova();
-    if (!tb || !g || !n) return { viewport: null, wrap: null };
-
-    // 1) шапка липка та поверх віджетів
-    tb.style.position   = tb.style.position || 'sticky';
-    tb.style.top        = tb.style.top || '0';
-    tb.style.zIndex     = tb.style.zIndex || '50';
-    tb.style.background = tb.style.background || 'inherit';
-
-    // 2) viewport — САМЕ після шапки
-    let viewport = $('#orders-viewport');
-    if (!viewport) {
-      viewport = root.createElement('div');
-      viewport.id = 'orders-viewport';
-      Object.assign(viewport.style, {
-        position: 'relative',
-        overflowY: 'auto',
-        overscrollBehavior: 'contain',
-        scrollbarGutter: 'stable',
-        marginTop: '8px',           // відступ від шапки
-        padding: '0 8px 16px 8px',
-        zIndex: '1',
-      });
-    }
-    if (viewport.previousElementSibling !== tb) {
-      tb.parentElement.insertBefore(viewport, tb.nextSibling);
-    }
-
-    // 3) wrap усередині viewport
-    let wrap = $('#orders-panels-wrap') || $('[data-panels]') || $('.orders-panels');
+    const viewport = toolbar(), g = goods(), n = nova();
+    if (!viewport || !g || !n) return { viewport: null, wrap: null };
+    let wrap = $('#orders-panels-wrap');
     if (!wrap) {
       wrap = root.createElement('div');
       wrap.id = 'orders-panels-wrap';
+      viewport.appendChild(wrap);
     }
-    if (wrap.parentElement !== viewport) viewport.appendChild(wrap);
-
-    // 4) перенести панелі в wrap
     if (g.parentElement !== wrap) wrap.appendChild(g);
     if (n.parentElement !== wrap) wrap.appendChild(n);
-
-    // 5) прибрати внутрішні скроли
-    stripOverflow(wrap);
-
     return { viewport, wrap };
-  }
-
-  // Висота в’юпорта: від його власного top до низу вікна
-  function recalcViewportHeight() {
-    const { viewport } = ensureViewportWrap();
-    if (!viewport) return;
-    const top = viewport.getBoundingClientRect().top;        // реальний top під шапкою
-    const h   = Math.max(260, Math.floor((win.innerHeight || 800) - top - 8));
-    viewport.style.height = h + 'px';
   }
 
   // ───── UI helpers ─────
@@ -115,10 +63,10 @@ export function initHeaderTabs(root = document) {
     if (!wrap.style.gap) wrap.style.gap = '12px';
     wrap.style.flexDirection = (mode === 'col') ? 'column' : 'row';
 
-    [g, n].forEach(p => { p.style.minWidth = '0'; p.style.overflow = ''; p.style.maxHeight = ''; });
+    [g, n].forEach(p => { p.style.minWidth = '0'; });
     if (bothVisible) {
-      g.style.flex = '1 1 0%';
-      n.style.flex = '1 1 0%';
+      g.style.flex = mode === 'col' ? '0 0 auto' : '1 1 0%';
+      n.style.flex = mode === 'col' ? '0 0 auto' : '1 1 0%';
     } else {
       const vis = g.classList.contains('hidden') ? n : g;
       const hid = vis === g ? n : g;
@@ -142,7 +90,7 @@ export function initHeaderTabs(root = document) {
     const off = el => el?.classList.remove('bg-white','text-black','font-medium');
     if (mode === 'col') { on(btnV); off(btnH); } else { on(btnH); off(btnV); }
 
-    recalcViewportHeight();
+
   }
 
   function getMode(){
@@ -150,9 +98,9 @@ export function initHeaderTabs(root = document) {
     return tb?.classList.contains('layout-vertical') ? 'col' : 'row';
   }
 
-  function showGoods(){ setHidden(goods(), false); setHidden(nova(),  true);  toolbar()?.classList.remove('both-mode'); underlineTab('goods');     updateChildFlex(getMode()); recalcViewportHeight(); }
-  function showNova(){  setHidden(nova(),  false); setHidden(goods(), true);  toolbar()?.classList.remove('both-mode'); underlineTab('delivery'); updateChildFlex(getMode()); recalcViewportHeight(); }
-  function showBoth(){  setHidden(goods(), false); setHidden(nova(),  false); toolbar()?.classList.add('both-mode');    underlineTab(null);       updateChildFlex(getMode()); recalcViewportHeight(); }
+  function showGoods(){ setHidden(goods(), false); setHidden(nova(),  true);  toolbar()?.classList.remove('both-mode'); underlineTab('goods');     updateChildFlex(getMode()); }
+  function showNova(){  setHidden(nova(),  false); setHidden(goods(), true);  toolbar()?.classList.remove('both-mode'); underlineTab('delivery'); updateChildFlex(getMode()); }
+  function showBoth(){  setHidden(goods(), false); setHidden(nova(),  false); toolbar()?.classList.add('both-mode');    underlineTab(null);       updateChildFlex(getMode()); }
 
   // ───── кнопки (id → data-* → текст) ─────
   function byText(scope, texts){
@@ -183,7 +131,6 @@ export function initHeaderTabs(root = document) {
     const btnV       = $('#btnLayoutVertical')   || $('#layout-vertical')   || tb.querySelector('[data-layout="col"]') || byText(tb, ['вертик','vertical','col']);
 
     ensureViewportWrap();
-    stripOverflow();
 
     function bind(el, ev, fn){
       if (!el) return;
@@ -220,17 +167,6 @@ export function initHeaderTabs(root = document) {
     // старт: горизонтально + Доставка
     applyLayout('row');
     showNova();
-
-    // висота в’юпорта — при завантаженні та на ресайз
-    recalcViewportHeight();
-
-    // При повторному відкритті форми прибираємо resize-обробник
-    // попереднього DOM і залишаємо тільки актуальний.
-    if (typeof win.__headerTabsResizeHandler === 'function') {
-      win.removeEventListener('resize', win.__headerTabsResizeHandler);
-    }
-    win.__headerTabsResizeHandler = recalcViewportHeight;
-    win.addEventListener('resize', win.__headerTabsResizeHandler);
 
     console.log('[header-tabs] wired (header fixed, single viewport with scroll)');
   }

@@ -121,61 +121,25 @@ main{
 #ordersWidget > * + * { margin-top:1px !important; }
 #ordersHead{ padding-top:10px !important; padding-bottom:8px !important; }
 
-/* ----------------------- NP Page scroller ------------------------------ */
-#npScroll{
-  min-height:0;
-  height:calc(100vh - 140px);
-  overflow-y:auto; overflow-x:hidden;
-  position:relative;
-  padding-bottom:50px;
+/* Order widgets: one scroll owner, no viewport-height calculations. */
+#npScroll{min-height:0;position:relative;}
+#tabs-wrapper{
+  flex:1 1 0;min-height:0;min-width:0;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  padding:8px 8px 16px;position:relative;
 }
-@media (max-height:680px){
-  #npScroll{ height:calc(100vh - 100px); }
-}
-
-/* ----------------------- Tabs / Widgets viewport ----------------------- */
-
-/* Контейнер, який скролиться під шапкою віджета */
-#widgets-viewport{
-  position:relative;
-  height:calc(100vh - var(--footer-h));         /* висота без футера */
-  overflow-y:auto !important;
-  overflow-x:hidden;
-  min-height:0;
-  padding-bottom:var(--footer-h);               /* запас під футер */
-}
-/* Якщо над viewport у тій самій колонці є шапка віджета — даємо відступ */
-#widgets-viewport.with-hdr{
-  height:calc(100vh - var(--footer-h) - var(--hdr-h));
-  padding-top:var(--hdr-h);
-}
-
-/* Базово — звичайний потік, нічого не ріжемо */
-#tabs-wrapper{ display:block !important; overflow:visible !important; gap:16px; }
-#tabs-wrapper .tab-pane{ min-height:0; width:100%; }
-#tovar, #nova-poshta{ scroll-margin-top:80px; overflow:visible !important; }
-
-/* Вертикальний режим: панелі одна під одною */
-#tabs-wrapper.layout-vertical{ display:block !important; }
-#tabs-wrapper.layout-vertical > .tab-pane{
-  display:block !important; width:100%; margin:0 0 16px 0;
-}
-
-/* Горизонтальний: 1 колонка на мобі, 2 — на десктопі */
-#tabs-wrapper.layout-horizontal{ display:grid !important; grid-template-columns:1fr; gap:16px; align-items:start; }
-@media (min-width:1024px){
-  #tabs-wrapper.layout-horizontal{ grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-}
-
-/* Режим “обидва”: завжди показуємо обидві панелі */
-#tabs-wrapper.both-mode > .tab-pane{ display:block !important; visibility:visible !important; }
-
+#tabs-wrapper .tab-pane{min-height:0;min-width:0;}
+#orders-panels-wrap{min-width:0;}
+#widget-header-origin{flex:0 0 auto;}
+/* The shell's main already reserves the fixed footer height. */
+.content-scroll:has(#widget-header-origin){padding-bottom:0;}
+#main-content:has(#widget-header-origin){overflow:hidden;padding-bottom:0;background:#f3f4f6;}
 /* ----------------------- Header placeholder (якщо треба) --------------- */
 #header-placeholder{ position:sticky; top:0; z-index:100; }
 
 /* ----------------------- Global overflow safety ------------------------ */
 /* Не чіпаємо #main-content тут, щоб він міг бути скрол-контейнером */
-html, body, #tabs-wrapper, #tovar, #nova-poshta{ overflow:visible !important; }
+html, body, #tovar, #nova-poshta{ overflow:visible !important; }
 
 /* =======================================================================
    STICKY FIX: головна шапка (де “Вихід”) ЗАВЖДИ ПОВЕРХ УСЬОГО
