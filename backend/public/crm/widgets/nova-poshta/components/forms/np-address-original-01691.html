@@ -1,0 +1,23 @@
+
+    <div class="space-y-4 relative">
+      <div>
+        <label class="block text-sm font-medium">📦 Введіть місто</label>
+        <input type="text" id="np-city-input" class="w-full px-2 py-1 border rounded" placeholder="Почніть вводити назву міста...">
+        <ul id="np-city-suggestions" class="absolute z-10 bg-white border w-full mt-1 rounded shadow max-h-40 overflow-y-auto hidden"></ul>
+      </div>
+      <div>
+        <label class="block text-sm font-medium">🌐 Область</label>
+        <input type="text" id="np-region-display" class="w-full px-2 py-1 border rounded bg-gray-100" readonly>
+      </div>
+      <div>
+        <label class="block text-sm font-medium">🏞️ Район (необов'язково)</label>
+        <input type="text" id="region" name="region" placeholder="Наприклад: Подільський" class="w-full px-2 py-1 border rounded" />
+      </div>
+      <div>
+        <label class="block text-sm font-medium">📦 Відділення</label>
+        <select id="np-warehouse-select" class="w-full px-2 py-1 border rounded" disabled>
+          <option>Спочатку оберіть місто</option>
+        </select>
+      </div>
+    </div>
+  

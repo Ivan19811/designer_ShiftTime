@@ -1,0 +1,53 @@
+// Mount the existing order form fragments. No legacy Apps Script, local drafts or delivery API.
+import {getCrmAuthToken01581,getCrmAuthScope01581} from '../widgets/admin/auth.js';
+import {ssoApiBase01581} from './sso-browser-01581.js';
+import {initHeaderTabs} from '../components/widgets/header-orders-tabs.js';
+import {logCrm01587,crmLogErrorCode01587} from './crm-all-log-01587.js';
+const ids={partner:'partner',surname:'surname',name:'name',patronymic:'patronymic',number:'number',email:'email',otherSurname:'otherSurname',otherName:'otherName',otherPhone:'otherPhone'};
+async function request(group,body,signal){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const path='/crm-data/order-contact',url=ssoApiBase01581()+path+(body?'':'?'+new URLSearchParams({orderGroup:group}));
+ const headers={authorization:'Bearer '+token,'x-st-store-id':scope.storeId};
+ if(body)headers['content-type']='application/json';
+ const res=await fetch(url,{method:body?'POST':'GET',headers,cache:'no-store',signal:body?AbortSignal.timeout(90000):AbortSignal.any([signal,AbortSignal.timeout(35000)]),...(body?{body:JSON.stringify(body)}:{})});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.order-contact.response',{route:path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01691'||!data.customer)throw Error('CRM_ORDER_RESPONSE_INVALID_01691');return data;
+}
+const read=(group,signal)=>request(group,null,signal);
+const write=(group,revision,customer)=>request(group,{orderGroup:group,revision,customer});
+const fragmentPaths=['components/widgets/header-orders.html','pages/order.html','pages/nova-poshta.html','widgets/nova-poshta/components/forms/form-customer.html','widgets/nova-poshta/components/forms/form-address.html','widgets/nova-poshta/components/forms/np-address-original-01691.html'];
+export function clearContactForm01691(){document.getElementById('crm-order-contact-style-01691')?.remove();document.getElementById('crm-order-original-style-01691')?.remove();if(typeof window.__headerTabsResizeHandler==='function'){window.removeEventListener('resize',window.__headerTabsResizeHandler);window.__headerTabsResizeHandler=null;}document.body.classList.remove('order-note-modal-open');}
+function stylesheet(id,href){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href=href;document.head.append(link);}
+function setFragment(target,html){const doc=new DOMParser().parseFromString(html,'text/html');doc.querySelectorAll('script,link,iframe,object,embed').forEach(n=>n.remove());target.replaceChildren(...Array.from(doc.body.childNodes));}
+export async function mountContactForm01691(root,{group,policy,signal,isCurrent,back}){
+ if(!group||!policy.canReadOrderContact){root.textContent='Створення замовлення ще не підключено до захищеного сервера. Для перевірки існуючої форми відкрийте замовлення через олівчик.';return;}
+ root.textContent='Завантаження замовлення…';
+ const [data,fragments]=await Promise.all([read(group,signal),Promise.all(fragmentPaths.map(async path=>{const res=await fetch(path,{signal,cache:'no-store'});if(!res.ok)throw Error('CRM_PAGE_LOAD_FAILED');return res.text();}))]);
+ if(!isCurrent())return;
+ stylesheet('crm-order-original-style-01691','widgets/order/CSS/main.css');stylesheet('crm-order-contact-style-01691','css/order-form-01691.css');
+ setFragment(root,fragments[0]);const q=id=>root.querySelector('#'+id);
+ setFragment(q('tovar'),fragments[1]);setFragment(q('nova-poshta'),fragments[2]);setFragment(q('form-customer-block'),fragments[3]);setFragment(q('form-address-block'),fragments[4]);setFragment(q('nova-poshta-widget'),fragments[5]);
+ const edit=policy.canEditOrderContact===true,customer=data.customer;let note=customer.note,writing=false,needsReload=false;
+ for(const [k,id] of Object.entries(ids)){const node=q(id);if(k==='partner'&&![...node.options].some(o=>o.value===customer[k]))node.add(new Option(customer[k],customer[k]));node.value=customer[k];node.disabled=!edit||k==='partner';}
+ const setToggle=(id,block,checked)=>{const node=q(id);node.checked=checked;node.disabled=!edit;const update=()=>q(block).classList.toggle('hidden',!node.checked);node.addEventListener('change',update);update();};
+ setToggle('otherRecipientToggle','otherFields',Boolean(customer.otherSurname||customer.otherName||customer.otherPhone));setToggle('emailToggle','emailField',Boolean(customer.email));
+ for(const [id,key] of [['np-city-input','city'],['np-region-display','region'],['region','district']]){q(id).value=data.address[key];q(id).readOnly=true;}
+ const wh=[data.address.warehouseType,data.address.warehouseNumber,data.address.street].filter(Boolean).join(': ');q('np-warehouse-select').replaceChildren(new Option(wh||'—',wh));q('np-warehouse-select').disabled=true;
+ for(const [id,key] of [['discountInput','discount'],['prepaymentInput','prepay'],['olxInput','olxDelivery'],['promInput','promDelivery'],['deliveryInput','paidDelivery']]){const n=q(id);n.value=data.payments[key];n.disabled=true;if(n.value)n.style.display='inline-block';}
+ for(const id of ['olxBtn','promBtn','deliveryBtn','clear-all-btn'])q(id).disabled=true;
+ q('categoryContainer').textContent='Підбір товарів поки не підключено.';
+ const body=q('orderBody');for(const [i,item] of data.items.entries()){const tr=document.createElement('tr');for(const [j,value] of [i+1,item.product,item.size,'',item.price?item.price+' грн':'','',''].entries()){const td=document.createElement('td');if(j!==1)td.className='center-column';td.textContent=value;if(j===3&&item.description){const b=document.createElement('button');b.type='button';b.className='category-button';b.textContent='ОПИС';b.title=item.description;b.disabled=true;td.append(b);}if(j===5){const b=document.createElement('button');b.type='button';b.textContent='❌';b.className='btn btn-danger btn-sm';b.disabled=true;td.append(b);}if(j===6){const h=document.createElement('span');h.className='order-drag-handle';h.textContent='↕';h.setAttribute('aria-disabled','true');td.append(h);}tr.append(td);}body.append(tr);}
+ const total=data.items.reduce((sum,i)=>sum+(Number(String(i.price).replace(',','.'))||0),0);q('totalPrice').textContent='Загальна вартість: '+total+' грн';
+ const noteModal=q('orderNoteModal'),noteInput=q('orderNoteInput');const close=()=>{noteModal.hidden=true;noteModal.setAttribute('aria-hidden','true');document.body.classList.remove('order-note-modal-open');};const updateNote=()=>{q('orderNoteBadge').hidden=!note;q('orderNoteBtn').classList.toggle('has-note',!!note);};updateNote();
+ q('orderNoteBtn').onclick=()=>{noteInput.value=note;noteInput.readOnly=!edit||data.noteLocked;q('orderNoteSave').disabled=noteInput.readOnly;noteModal.hidden=false;noteModal.setAttribute('aria-hidden','false');document.body.classList.add('order-note-modal-open');};q('orderNoteSave').onclick=()=>{note=noteInput.value.trim();updateNote();close();};q('orderNoteCancel').onclick=close;q('orderNoteClose').onclick=close;noteModal.querySelector('[data-order-note-close]').onclick=close;
+ const submit=q('submitAll'),response=q('response');submit.textContent='Змінити';submit.disabled=!edit;response.textContent=edit?'TEST: редагування контактів і примітки. Товари, доставка та фінанси — лише перегляд.':'TEST: редагування контактів вимкнено на сервері.';
+ const cancel=document.createElement('button');cancel.type='button';cancel.id='cancelOrderEdit';cancel.className='bg-gray-500 hover:bg-gray-600 text-white font-semibold px-6 py-2 rounded shadow';cancel.textContent='Скасувати';cancel.onclick=back;submit.parentElement.classList.add('flex','items-center','justify-center','gap-3');submit.after(cancel);
+ root.querySelector('#widget-header-origin h2').textContent='Редагування замовлення №'+group;
+ q('form').onsubmit=async e=>{e.preventDefault();if(!edit||writing||needsReload||!isCurrent())return;const next={...customer,note};for(const [k,id] of Object.entries(ids))if(k!=='partner')next[k]=q(id).value===customer[k]?customer[k]:q(id).value.trim();if(!q('emailToggle').checked)next.email='';if(!q('otherRecipientToggle').checked)for(const k of ['otherSurname','otherName','otherPhone'])next[k]='';writing=true;submit.disabled=true;cancel.disabled=true;response.textContent='Збереження…';
+  try{let result;try{result=await write(group,data.revision,next);}catch(error){if(!isCurrent())return;try{const fresh=await read(group,signal);if(Object.keys(next).every(k=>fresh.customer[k]===next[k]))result={ok:true};else response.textContent='Збереження не підтверджено. Оновіть дані перед повторною спробою. ['+error.message+']';}catch{response.textContent='Результат запису невідомий. Перевірте таблицю перед повторною спробою.';}if(!result){needsReload=true;return;}}
+   if(result.ok===true&&isCurrent())back();
+  }finally{writing=false;if(isCurrent()){submit.disabled=needsReload;cancel.disabled=false;}}
+ };
+ initHeaderTabs(document);
+}
