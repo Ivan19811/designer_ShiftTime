@@ -126,9 +126,10 @@ main{
 #tabs-wrapper{
   flex:1 1 0;min-height:0;min-width:0;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
-  padding:8px 8px 16px;position:relative;
+  padding:0;position:relative;
 }
 #tabs-wrapper .tab-pane{min-height:0;min-width:0;}
+#tabs-wrapper #tovar{padding:8px 8px 16px;}
 #orders-panels-wrap{min-width:0;}
 #widget-header-origin{flex:0 0 auto;}
 /* The shell's main already reserves the fixed footer height. */

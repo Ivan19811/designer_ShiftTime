@@ -1,4 +1,6 @@
 // 01685: fixed server-side sources, isolated credentials and session-bound environments.
+import {hubDirectory01543} from './shipping-hub-01543.mjs';
+import {validateNovaPoshtaQuery01542} from './nova-poshta-directory-01542.mjs';
 import {createSign} from 'node:crypto';
 import {planUkrStatus01692} from './crm-ukr-status-01692.mjs';
 import {projectCatalog01692} from './crm-catalog-01692.mjs';
@@ -121,7 +123,7 @@ export function planTtnWrite01690(values,input){
  const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
  return {ttn,post,status,data};
 }
-export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,withWriteLock,env=process.env}={}){
+export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -148,6 +150,11 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canWriteStatus(grants,target))throw err('CRM_STATUS_DENIED_01692');};
    await check();if(typeof withWriteLock!=='function')throw err('CRM_TTN_LOCK_UNAVAILABLE_01690',503);
    return withWriteLock(async()=>{await check();return (writeUkrStatus||readers.test.writeUkrStatus)(body,check);});
+  }
+  if(operation==='directory'&&method==='GET'){
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canReadCatalog(grants,target))throw err('CRM_DIRECTORY_DENIED_01692A');};
+   await check();const kind=body?.kind,value=validateNovaPoshtaQuery01542(kind,body?.value);
+   const result=await (readDirectory||hubDirectory01543)(kind,value,{source:'crm',clientId:storeId+':'+session.userId});await check();return result;
   }
   if(operation==='catalog'&&method==='GET'){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canReadCatalog(grants,target))throw err('CRM_CATALOG_DENIED_01692');};

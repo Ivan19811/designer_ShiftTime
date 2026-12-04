@@ -1,6 +1,7 @@
 // Mount the existing order form fragments. No legacy Apps Script, local drafts or delivery API.
 import {getCrmAuthToken01581,getCrmAuthScope01581} from '../widgets/admin/auth.js';
 import {ssoApiBase01581} from './sso-browser-01581.js';
+import {initNovaPoshtaWidget} from '../widgets/nova-poshta/widgets/nova-poshta/np-widget.js';
 import {initOrderWidget} from '../widgets/order/js/category.js';
 import {initHeaderTabs} from '../components/widgets/header-orders-tabs.js';
 import {logCrm01587,crmLogErrorCode01587} from './crm-all-log-01587.js';
@@ -22,6 +23,13 @@ async function readCatalog(signal){
  if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
  if(data.stage!=='01692'||!Array.isArray(data.full)||!Array.isArray(data.categories)||!data.colIdx?.map)throw Error('CRM_CATALOG_INVALID_01692');return data;
 }
+async function readDirectory(kind,value,signal){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const path='/crm-data/directory',res=await fetch(ssoApiBase01581()+path+'?'+new URLSearchParams({kind,value}),{headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId},cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.directory.response',{route:path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01543'||!Array.isArray(data.items))throw Error('CRM_DIRECTORY_INVALID_01692A');return data.items;
+}
 const read=(group,signal)=>request(group,null,signal);
 const write=(group,revision,customer)=>request(group,{orderGroup:group,revision,customer});
 const fragmentPaths=['components/widgets/header-orders.html','pages/order.html','pages/nova-poshta.html','widgets/nova-poshta/components/forms/form-customer.html','widgets/nova-poshta/components/forms/form-address.html','widgets/nova-poshta/components/forms/np-address-original-01691.html'];
@@ -41,10 +49,15 @@ export async function mountContactForm01691(root,{group,policy,signal,isCurrent,
   // Restore the original product workflow as a local, explicitly non-persisted draft.
   root.querySelector('#widget-header-origin h2').textContent='Нове замовлення — TEST, чернетка'+(data.skipped?' (пропущено рядків: '+data.skipped+')':'');
   q('form').onsubmit=e=>e.preventDefault();
-  for(const node of q('form').querySelectorAll('input,select,button,textarea'))node.disabled=true;
-  q('response').textContent='Підбір товарів працює з TEST прайсом. Оформлення та запис ще вимкнено. Чернетка не зберігається після виходу.';
+  // Contact entry and a read-only carrier lookup are independent of the write gate.
+  q('submitAll').disabled=true;
+  q('response').textContent='TEST: чернетка, запис вимкнено.';
+  const toggle=(id,block)=>{const update=()=>q(block).classList.toggle('hidden',!q(id).checked);q(id).addEventListener('change',update);update();return update;};
+  const toggles=[toggle('otherRecipientToggle','otherFields'),toggle('emailToggle','emailField')];
+  const address=initNovaPoshtaWidget(root,{directory:readDirectory,signal});
+  const reset=()=>{q('form').reset();address.reset();toggles.forEach(fn=>fn());};
   root.querySelector('.order-note-hint').textContent='Примітка існує лише у поточній чернетці.';
-  initOrderWidget(root,data,signal);initHeaderTabs(document);q('btnOrderWidget').click();return;
+  initOrderWidget(root,data,signal,{onClear:reset,hasExtraDraft:()=>[...q('form').querySelectorAll('input:not([type=hidden])')].some(n=>n.type==='checkbox'?n.checked:!!n.value.trim())||q('partner').selectedIndex!==0});initHeaderTabs(document);q('btnOrderWidget').click();return;
  }
  const edit=policy.canEditOrderContact===true,customer=data.customer;let note=customer.note,writing=false,needsReload=false;
  for(const [k,id] of Object.entries(ids)){const node=q(id);if(k==='partner'&&![...node.options].some(o=>o.value===customer[k]))node.add(new Option(customer[k],customer[k]));node.value=customer[k];node.disabled=!edit||k==='partner';}

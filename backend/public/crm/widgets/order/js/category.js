@@ -1,6 +1,6 @@
 // 01692 preview: the original product picker is mounted with a protected catalog.
 // No external requests or persistent browser storage. One state instance per form.
-export function initOrderWidget(root, data, signal) {
+export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraft=()=>false}={}) {
  const draft = new Map();
  const draftStorage={getItem:k=>draft.get(k)??null,setItem:(k,v)=>draft.set(k,String(v)),removeItem:k=>draft.delete(k)};
  const P={get:(r,h)=>r[data.colIdx.map[String(h).toLowerCase()]]};
@@ -1398,13 +1398,13 @@ function parsePrice(v) {
 
 
  root.querySelector('#clear-all-btn').onclick=()=>{
-  if(order.length&&!confirm('Очистити чернетку замовлення?'))return;
+  if((order.length||readOrderNote()||hasExtraDraft())&&!confirm('Очистити чернетку замовлення?'))return;
   order.length=0;draft.clear();draftStorage.setItem('descriptionCounter','1');refreshOrderNoteButton('');
   for(const id of ['active-category-wrapper','active-subcategory-wrapper','active-size-subcategory-wrapper','subcategoryContainer','sizeContainer','accessoryContainer','extraContainer']) document.getElementById(id).replaceChildren();
   for(const id of ['subcategoryTitle','sizeTitle','accessoryTitle','extraTitle']) document.getElementById(id).textContent='';
   activeCategoryButton=null;categoryBlock.style.display='block';toggleExtraBlock(false);
   for(const id of ['discountInput','prepaymentInput','olxInput','promInput','deliveryInput']) document.getElementById(id).value='';
-  updateOrderView();
+  updateOrderView();onClear();
  };
  draftStorage.setItem('descriptionCounter','1');initOrderNoteEditor();reattachOpisHandlers();updateOrderView();
  signal.addEventListener('abort',()=>{cleanupOrderDragState();draft.clear();order.length=0;},{once:true});
