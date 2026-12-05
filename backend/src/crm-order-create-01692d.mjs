@@ -11,12 +11,12 @@ const addressKeys=['cityRef','warehouseRef','city','region','district','warehous
 const paymentKeys=['discount','prepay','olxDelivery','promDelivery','paidDelivery'];
 function sizeValue(v,unit='') {const raw=text(v),u=norm(unit).replace(/\.$/,'');const m=raw.match(/^([+-]?\d+(?:[.,]\d+)?)\s*(.*?)$/u);if(m){const suffix=norm(m[2]).replace(/\.$/,'');if(!suffix||['см','cm'].includes(suffix)||u&&suffix===u)return m[1];}return raw.match(/^[dø⌀]\s*([+-]?\d+(?:[.,]\d+)?)$/iu)?.[1]||raw;}
 const sizeKey=(v,u)=>norm(sizeValue(v,u)).replace(',','.');
-function money(v,optional=false){if(optional&&text(v)==='')return 0; if(!/^[0-9]+(?:[.,][0-9]{1,2})?$/.test(text(v)))throw fail('CRM_ORDER_MONEY_INVALID_01692D');const n=Math.round(Number(text(v).replace(',','.'))*100);if(!Number.isSafeInteger(n)||n>1000000000)throw fail('CRM_ORDER_MONEY_INVALID_01692D');return n;}
+export function money(v,optional=false){if(optional&&text(v)==='')return 0; if(!/^[0-9]+(?:[.,][0-9]{1,2})?$/.test(text(v)))throw fail('CRM_ORDER_MONEY_INVALID_01692D');const n=Math.round(Number(text(v).replace(',','.'))*100);if(!Number.isSafeInteger(n)||n>1000000000)throw fail('CRM_ORDER_MONEY_INVALID_01692D');return n;}
 function bounded(v,max=250){if(typeof v!=='string'||v.length>max)throw fail('CRM_ORDER_INPUT_INVALID_01692D');return v.trim();}
 export function validateCreate01692D(input){
  if(!strict(input,['requestId','customer','address','payments','items','note'])||typeof input.requestId!=='string'||! /^[a-f0-9-]{36}$/i.test(input.requestId)||!strict(input.customer,customerKeys)||!strict(input.address,addressKeys)||!strict(input.payments,paymentKeys)||!Array.isArray(input.items)||!input.items.length||input.items.length>100)throw fail('CRM_ORDER_INPUT_INVALID_01692D');
  const customer=Object.fromEntries(customerKeys.map(k=>[k,bounded(input.customer[k])]));
- if(!customer.surname||!customer.name||!/^\+?\d{9,15}$/.test(customer.number)||customer.otherPhone&&!/^\+?\d{9,15}$/.test(customer.otherPhone)||customer.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)||!['BORO','Intex',''].includes(customer.partner))throw fail('CRM_ORDER_CONTACT_INVALID_01692D');
+ if(!customer.surname||!customer.name||!/^(?:\d{10}|\+[1-9]\d{8,14})$/.test(customer.number)||customer.otherPhone&&!/^(?:\d{10}|\+[1-9]\d{8,14})$/.test(customer.otherPhone)||customer.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)||!['BORO','Intex',''].includes(customer.partner))throw fail('CRM_ORDER_CONTACT_INVALID_01692D');
  const address=Object.fromEntries(addressKeys.map(k=>[k,bounded(input.address[k],500)]));
  if(!address.cityRef||!address.warehouseRef||!address.city||!address.region||!address.warehouse||!address.warehouseNumber)throw fail('CRM_ORDER_ADDRESS_INVALID_01692D');
  const payments=Object.fromEntries(paymentKeys.map(k=>[k,money(input.payments[k],true)]));
@@ -28,12 +28,11 @@ export function existingCreation01692D(result,identity){const entries=result?.ma
 const dateParts=(now)=>Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value]));
 function monthOf(v){if(typeof v==='number'&&Number.isFinite(v)){return new Date((v-25569)*86400000).toISOString().slice(0,7);}const s=text(v);return s.match(/^\d{4}-\d{2}/)?.[0]||s.match(/^\d{1,2}\.(\d{1,2})\.(\d{4})/)?.slice(1).reverse().map((x,i)=>i?x.padStart(2,'0'):x).join('-')||'';}
 const nextId=(rows,col)=>rows.reduce((max,r)=>{const v=text(r[col]);if(!v)return max;if(!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v)))throw fail('CRM_ORDER_ID_INVALID_01692D',409);return Math.max(max,Number(v));},0)+1;
-export function planCreate01692D({input,priceRows,orders,archived=[],manager,now=new Date()}){
- if(!Array.isArray(orders)||!Array.isArray(archived)||!text(manager))throw fail('CRM_ORDER_SOURCE_INVALID_01692D',409);
+export function priceItems01692D(inputItems,priceRows){
  // Validate using the exact catalog contract; purchase price is private.
  const catalog=projectCatalog01692(priceRows),header=priceRows[0].map(norm),buyIdx=header.findIndex(h=>['покупка','закупка','buy'].includes(h)),nameIdx=header.findIndex(h=>['підкатегорія','підкатегорія-товар','товар','назва'].includes(h)),sizeIdx=header.findIndex(h=>['розмір','d','ø','size','діаметр'].includes(h)),unitIdx=header.indexOf('найменування');
  if(buyIdx<0)throw fail('CRM_ORDER_PURCHASE_HEADER_01692D',409);
- const items=input.items.map(i=>{
+ return inputItems.map(i=>{
   const sale=catalog.full.filter(r=>norm(r[1])===norm(i.product)&&sizeKey(r[2],r[3])===sizeKey(i.size));
   const raw=priceRows.slice(1).filter(r=>norm(r[nameIdx])===norm(i.product)&&sizeKey(r[sizeIdx],r[unitIdx])===sizeKey(i.size));
   if(!sale.length||!raw.length)throw fail('CRM_ORDER_PRODUCT_NOT_FOUND_01692D',409);
@@ -42,11 +41,19 @@ export function planCreate01692D({input,priceRows,orders,archived=[],manager,now
   const price=[...prices][0],buy=[...buys][0];if(price!==i.price)throw fail('CRM_ORDER_PRICE_CHANGED_01692D',409);
   return {...i,product:sale[0][1],size:sizeValue(sale[0][2],sale[0][3]),price,buy};
  });
- const all=[...orders,...archived];const d=dateParts(now),month=d.year+'-'+d.month;const serial=Date.UTC(+d.year,+d.month-1,+d.day,+d.hour,+d.minute,+d.second)/86400000+25569;
- const id=nextId(all,0),group=nextId(all,48),idMonth=nextId(all.filter(r=>monthOf(r[13])===month),1),idManager=nextId(all.filter(r=>norm(r[4])===norm(manager)),2);
- const p=input.payments,c=input.customer,a=input.address;const subtotal=items.reduce((s,i)=>s+i.price,0),purchase=items.reduce((s,i)=>s+i.buy,0);
+}
+export function paymentTotals01692D(items,p){
+ const subtotal=items.reduce((s,i)=>s+i.price,0),purchase=items.reduce((s,i)=>s+i.buy,0);
  const sale=p.olxDelivery>0||p.promDelivery>0?0:subtotal;const margin=p.olxDelivery+p.promDelivery+sale-purchase,profit=margin-p.discount,forClient=sale>0?sale-p.discount-p.prepay:0;
  if(p.discount>subtotal||p.prepay>subtotal||forClient<0||p.olxDelivery&&p.promDelivery)throw fail('CRM_ORDER_PAYMENT_CONFLICT_01692D');
+ return {purchase,margin,sale,profit,forClient};
+}
+export function planCreate01692D({input,priceRows,orders,archived=[],manager,now=new Date()}){
+ if(!Array.isArray(orders)||!Array.isArray(archived)||!text(manager))throw fail('CRM_ORDER_SOURCE_INVALID_01692D',409);
+ const items=priceItems01692D(input.items,priceRows);
+ const all=[...orders,...archived];const d=dateParts(now),month=d.year+'-'+d.month;const serial=Date.UTC(+d.year,+d.month-1,+d.day,+d.hour,+d.minute,+d.second)/86400000+25569;
+ const id=nextId(all,0),group=nextId(all,48),idMonth=nextId(all.filter(r=>monthOf(r[13])===month),1),idManager=nextId(all.filter(r=>norm(r[4])===norm(manager)),2);
+ const p=input.payments,c=input.customer,a=input.address;const {purchase,margin,sale,profit,forClient}=paymentTotals01692D(items,p);
  const n=v=>v/100;
  const rows=items.map((i,k)=>{const r=Array(49).fill('');if(!k){r.splice(0,20,id,idMonth,idManager,c.partner,manager,c.surname,c.name,c.patronymic,c.number,c.email,c.otherSurname,c.otherName,c.otherPhone,serial,a.region,a.district,a.city,a.street,a.warehouseNumber,a.warehouseType);r.splice(28,11,n(p.olxDelivery),n(p.promDelivery),n(p.discount),n(p.paidDelivery),n(p.prepay),n(purchase),n(margin),n(sale),n(forClient),n(profit),n(forClient-purchase-p.paidDelivery));r[43]=input.note;}r[21]=i.product;r[22]=i.size;r[23]=i.description;r[25]=n(i.buy);r[26]=n(i.price-i.buy);r[27]=n(i.price);r[48]=group;return r;});
  return {group:String(group),rows};

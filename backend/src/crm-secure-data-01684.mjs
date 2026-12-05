@@ -1,3 +1,4 @@
+import {validateUpdate01692D1,updateIdentity01692D1,planUpdate01692D1,canUpdateGroup01692D1} from './crm-order-update-01692d1.mjs';
 import {validateCreate01692D,createIdentity01692D,existingCreation01692D,planCreate01692D,creationBatch01692D} from './crm-order-create-01692d.mjs';
 // 01685: fixed server-side sources, isolated credentials and session-bound environments.
 import {hubDirectory01543} from './shipping-hub-01543.mjs';
@@ -5,7 +6,7 @@ import {validateNovaPoshtaQuery01542} from './nova-poshta-directory-01542.mjs';
 import {createSign} from 'node:crypto';
 import {planUkrStatus01692} from './crm-ukr-status-01692.mjs';
 import {projectCatalog01692} from './crm-catalog-01692.mjs';
-import {readContactOrder01691,planContactWrite01691} from './crm-order-contact-01691.mjs';
+import {readContactOrder01691,planContactWrite01691,groupSnapshot01691} from './crm-order-contact-01691.mjs';
 const err=(code,statusCode=403)=>Object.assign(new Error(code),{statusCode});
 const str=v=>String(v??'');
 const GOOGLE_TOKEN_URL='https://oauth2.googleapis.com/token';
@@ -102,6 +103,31 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
   try{await post(':batchUpdate',creationBatch01692D(plan,main.sheetId,key));}catch(e){const confirmed=await lookup();if(confirmed)return confirmed;throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);}
   const confirmed=await lookup();if(!confirmed)throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);return {...confirmed,replayed:false};
  };
+ read.updateOrder=async(input,identity,recheck)=>{
+  if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
+  const {sheetId,credentials}=settings(),accessToken=await token(credentials,'https://www.googleapis.com/auth/spreadsheets');
+  const base='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId,headers={authorization:'Bearer '+accessToken,...noStore};
+  const post=(suffix,body)=>json(base+suffix,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)});
+  const key=updateIdentity01692D1(input,identity);
+  const lookup=async()=>{const prior=existingCreation01692D(await post('/developerMetadata:search',{dataFilters:[{developerMetadataLookup:{metadataId:key.id}}]}),key);if(prior&&prior.orderGroup!==input.orderGroup)throw err('CRM_ORDER_REQUEST_CONFLICT_01692D',409);return prior?{...prior,stage:'01692D1'}:null;};
+  const prior=await lookup();if(prior)return prior;
+  const meta=await json(base+'?fields=sheets(properties(sheetId,title,gridProperties(columnCount)))',{headers});
+  const main=meta.sheets?.find(s=>s.properties?.title==='Замовлення')?.properties;
+  const columns=main?.gridProperties?.columnCount;if(!Number.isInteger(columns)||columns<49||columns>500)throw err('CRM_ORDER_SCHEMA_INVALID_01692D',409);
+  let end='',i=columns;while(i){i--;end=String.fromCharCode(65+i%26)+end;i=Math.floor(i/26);}
+  const range="'Замовлення'!A2:"+end;
+  const raw=async()=>{
+   const get=async(r,mode)=> (await json(base+'/values/'+encodeURIComponent(r)+'?valueRenderOption='+mode+'&dateTimeRenderOption=SERIAL_NUMBER',{headers})).values||[];
+   const [formatted,raw,formulas,priceRows]=await Promise.all([get(range,'FORMATTED_VALUE'),get(range,'UNFORMATTED_VALUE'),get(range,'FORMULA'),get("'ПРАЙС'!A1:AZ",'UNFORMATTED_VALUE')]);
+   if(formatted[0]?.[0]!=='ID'||formatted[0]?.[21]!=='Товар'||!str(formatted[0]?.[48]).trim())throw err('CRM_ORDER_SCHEMA_INVALID_01692D',409);
+   return {formatted:formatted.slice(1),raw:raw.slice(1),formulas:formulas.slice(1),priceRows};
+  };
+  const first=await raw(),second=await raw();if(JSON.stringify(first)!==JSON.stringify(second))throw err('CRM_ORDER_SOURCE_CHANGED_01692D',409);
+  const plan=planUpdate01692D1({...second,input,sheetId:main.sheetId});await recheck();
+  plan.requests.push({createDeveloperMetadata:{developerMetadata:{metadataId:key.id,metadataKey:key.key,metadataValue:JSON.stringify({digest:key.digest,group:plan.group}),visibility:'DOCUMENT',location:{spreadsheet:true}}}});
+  try{await post(':batchUpdate',{requests:plan.requests});}catch(e){const confirmed=await lookup();if(confirmed)return confirmed;throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);}
+  const confirmed=await lookup();if(!confirmed)throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);return {...confirmed,replayed:false};
+ };
  read.readCatalog=async()=>{
   const {sheetId,credentials}=settings(),accessToken=await token(credentials);
   const url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent("'ПРАЙС'!A1:AZ")+'?valueRenderOption=UNFORMATTED_VALUE';
@@ -112,7 +138,7 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
   const {sheetId,credentials}=settings(),accessToken=await token(credentials);
   const url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent(RANGE)+'?valueRenderOption=FORMATTED_VALUE';
   const result=await json(url,{headers:{authorization:'Bearer '+accessToken,...noStore}});
-  return readContactOrder01691(result.values,group);
+  return {...readContactOrder01691(result.values,group),canFullEdit:canUpdateGroup01692D1(groupSnapshot01691(result.values,group).matches)};
  };
  read.writeContactOrder=async(input,recheck)=>{
   if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
@@ -142,7 +168,7 @@ export function planTtnWrite01690(values,input){
  const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
  return {ttn,post,status,data};
 }
-export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,withWriteLock,env=process.env}={}){
+export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -165,7 +191,13 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
  const canWriteStatus=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.all_orders')&&env.CRM_TEST_UKR_STATUS_WRITE_ENABLED_01692==='true'&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet;
  const canReadCatalog=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.nova_poshta')&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet;
  const canCreateOrder=(grants,target)=>canReadCatalog(grants,target)&&grants.permissions.includes('crm.page.all_orders')&&env.CRM_TEST_ORDER_CREATE_ENABLED_01692D==='true'&&env.CRM_TEST_ORDER_CREATE_SHEET_ID_01692D===sourceSettings01685(env,target).sheetId;
+ const canUpdateOrder=(grants,target)=>canReadContact(grants,target)&&canCreateOrder(grants,target)&&env.CRM_TEST_ORDER_UPDATE_ENABLED_01692D1==='true';
  return async function({session,storeId,origin,operation,method,body}){
+  if(operation==='order-update'&&method==='POST'){
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canUpdateOrder(grants,target))throw err('CRM_ORDER_UPDATE_DENIED_01692D1');};
+   await check();const input=validateUpdate01692D1(body);if(typeof withWriteLock!=='function')throw err('CRM_TTN_LOCK_UNAVAILABLE_01690',503);
+   return withWriteLock(async()=>{await check();return (updateOrder||readers.test.updateOrder)(input,{storeId,userId:session.userId},check);});
+  }
   if(operation==='order-create'&&method==='POST'){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canCreateOrder(grants,target))throw err('CRM_ORDER_CREATE_DENIED_01692D');};
    await check();const input=validateCreate01692D(body),manager=str(session.name).trim().split(/\s+/).pop();if(!manager)throw err('CRM_ORDER_MANAGER_REQUIRED_01692D',409);
@@ -206,7 +238,7 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   if(method!=='GET')throw err('CRM_READ_ONLY_01684',405);
   if(!['permissions','orders'].includes(operation))throw err('CRM_DATA_ROUTE_NOT_FOUND_01684',404);
   const {grants,target}=await authorize(session,storeId,origin);
-  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target],canEditTtn:canWrite(grants,target),canReadOrderContact:canReadContact(grants,target),canEditOrderContact:canWriteContact(grants,target),canReadCatalog:canReadCatalog(grants,target),canEditUkrStatus:canWriteStatus(grants,target),canCreateOrder:canCreateOrder(grants,target)};
+  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target],canEditTtn:canWrite(grants,target),canReadOrderContact:canReadContact(grants,target),canEditOrderContact:canWriteContact(grants,target),canReadCatalog:canReadCatalog(grants,target),canEditUkrStatus:canWriteStatus(grants,target),canCreateOrder:canCreateOrder(grants,target),canUpdateOrder:canUpdateOrder(grants,target)};
   if(!sourceSettings01685(env,target).enabled)throw err('CRM_TEST_DATA_DISABLED_01684',503);
   if(!grants.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);
