@@ -57,3 +57,10 @@ export function assertNovaPoshtaRateLimit01542(clientId,now=Date.now()){
   if(hits.size>10000){for(const k of hits.keys())if(!k.endsWith(':'+minute))hits.delete(k);}
   hits.set(key,next);if(next>60)throw fail('NP_DIRECTORY_RATE_LIMIT_01542',429);
 }
+
+// Reuse the existing carrier transport; no browser key or GAS fallback.
+export async function novaPoshtaTracking01692E(ttn,phone='',options={}){
+ if(!/^\d{14}$/.test(ttn)||phone&&!/^380\d{9}$/.test(phone))throw fail('CRM_NP_TRACK_INVALID_01692E');
+ const data=await request('TrackingDocument','getStatusDocuments',{Documents:[{DocumentNumber:ttn,Phone:phone}]},options);
+ if(data.length!==1)throw fail('CRM_NP_TRACK_RESPONSE_INVALID_01692E',502);return data[0];
+}
