@@ -9,7 +9,7 @@ let editGroup=null,sequence=0,activeController=null,activePage=null,activePolicy
 const route=()=>canonicalPage01677((location.hash||'').slice(1)||'dashboard');
 const host=()=>document.getElementById('main-content');
 const badge=message=>{const n=document.getElementById('global-sync-status');if(n)n.textContent=message;};
-const fingerprint=p=>JSON.stringify([p?.userId,p?.storeId,p?.scopeRole,p?.canEditTtn===true,p?.canReadOrderContact===true,p?.canEditOrderContact===true,p?.canReadCatalog===true,p?.canEditUkrStatus===true,[...(p?.permissions||[])].sort()]);
+const fingerprint=p=>JSON.stringify([p?.userId,p?.storeId,p?.scopeRole,p?.canEditTtn===true,p?.canReadOrderContact===true,p?.canEditOrderContact===true,p?.canReadCatalog===true,p?.canCreateOrder===true,p?.canEditUkrStatus===true,[...(p?.permissions||[])].sort()]);
 function clear(message){clearContactForm01691();activeController?.abort();activeController=null;activePage=null;view=null;const target=host();if(target)target.textContent=message;}
 function appendText(target,tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;target.append(e);return e;}
 export async function loadPage(name=route(),knownPolicy=undefined){
@@ -44,7 +44,7 @@ async function refreshPolicy(){
  if(!getCurrentUser())return;if(checking){pending=true;return;}checking=true;const seq=sequence;
  try{let p=null;try{p=await fetchCrmAccess01677();}catch{}if(seq!==sequence){pending=true;return;}const key=fingerprint(p);if(key===activePolicyKey&&canOpen01677(p,route()))return;
   const page=route(),prior=activePolicy,finance=x=>x?.permissions?.includes('crm.page.finance_widget')===true;
-  if(p&&prior&&activePage===page&&canOpen01677(p,page)&&p.userId===prior.userId&&p.storeId===prior.storeId&&p.scopeRole===prior.scopeRole&&(page!=='all-orders'||(p.canEditTtn===prior.canEditTtn&&p.canEditUkrStatus===prior.canEditUkrStatus&&p.canReadOrderContact===prior.canReadOrderContact&&finance(p)===finance(prior)))&&(page!=='nova-poshta'||(p.canReadOrderContact===prior.canReadOrderContact&&p.canEditOrderContact===prior.canEditOrderContact&&p.canReadCatalog===prior.canReadCatalog))){renderMenu01677(p);activePolicy=p;activePolicyKey=key;return;}
+  if(p&&prior&&activePage===page&&canOpen01677(p,page)&&p.userId===prior.userId&&p.storeId===prior.storeId&&p.scopeRole===prior.scopeRole&&(page!=='all-orders'||(p.canEditTtn===prior.canEditTtn&&p.canEditUkrStatus===prior.canEditUkrStatus&&p.canReadOrderContact===prior.canReadOrderContact&&finance(p)===finance(prior)))&&(page!=='nova-poshta'||(p.canReadOrderContact===prior.canReadOrderContact&&p.canEditOrderContact===prior.canEditOrderContact&&p.canReadCatalog===prior.canReadCatalog&&p.canCreateOrder===prior.canCreateOrder))){renderMenu01677(p);activePolicy=p;activePolicyKey=key;return;}
   await loadPage(page,p);}
  finally{checking=false;if(pending){pending=false;void refreshPolicy();}}
 }

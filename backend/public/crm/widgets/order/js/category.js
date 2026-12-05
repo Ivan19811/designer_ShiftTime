@@ -5,13 +5,32 @@ export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraf
  const draftStorage={getItem:k=>draft.get(k)??null,setItem:(k,v)=>draft.set(k,String(v)),removeItem:k=>draft.delete(k)};
  const P={get:(r,h)=>r[data.colIdx.map[String(h).toLowerCase()]]};
  let order=[],opisBound=false;
-// красиво форматує підпис розміру з одиницею
+// One size contract for all newly added order lines. Sheets may return
+// formatted values such as "40 см" even when the raw size is numeric.
+function orderSizeValue(size, unit) {
+  const raw = String(size ?? '').trim();
+  const u = String(unit ?? '').trim().toLowerCase();
+  const numeric = raw.match(/^([+-]?\d+(?:[.,]\d+)?)\s*(.*?)$/u);
+  if (numeric) {
+    const suffix = numeric[2].trim().toLowerCase();
+    const canonicalUnit = x => x.replace(/\.$/, '');
+    if (!suffix || /^(?:см|cm)\.?$/iu.test(suffix) || (u && canonicalUnit(suffix) === canonicalUnit(u))) return numeric[1];
+  }
+  const diameter = raw.match(/^[dø⌀]\s*([+-]?\d+(?:[.,]\d+)?)$/iu);
+  if (diameter) return diameter[1];
+  // Non-numeric sizes and dimensions (e.g. 40×50 or XL) are not truncated.
+  return raw;
+}
+function appendOrderItem(item, unit) {
+  order.push({...item, size: orderSizeValue(item.size, unit)});
+}
+// Units are presentation only: keep the original size selection labels.
 function formatSizeLabel(size, unit) {
   const u = String(unit || '').trim();
   if (!u) return String(size);
-  // спеціальний кейс для "d" → "d50"
-  if (/^d$/i.test(u)) return `d${size}`;
-  return `${size} ${u}`; // звичайний кейс → "50 см", "10 шампурів"
+  const value = orderSizeValue(size, u);
+  if (/^d$/i.test(u)) return `d${value}`;
+  return `${value} ${u}`;
 }
 
 
@@ -859,7 +878,7 @@ btn.style.whiteSpace = 'nowrap';
     btn.disabled = mainPrice === null;
     btn.onclick = () => {
       if (mainPrice === null) return;
-      order.push({ name: mainSub, size: mainSize, price: mainPrice });
+      appendOrderItem({ name: mainSub, size: mainSize, price: mainPrice }, getByHeader(mainRow,'Найменування') || unit);
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
       if (typeof showExtraOptions === 'function') showExtraOptions(mainSub, mainSize, allData, selectedCategory);
@@ -909,7 +928,7 @@ btn.style.alignSelf = "center";
     btn.disabled = price === null;
     btn.onclick = () => {
       if (price === null) return;
-      order.push({ name: sub, size: diameter, price });
+      appendOrderItem({ name: sub, size: diameter, price }, getByHeader(row,'Найменування'));
 
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
@@ -1119,13 +1138,13 @@ function showExtraOptions(subcategory, size, allData, category) {
 
       const opisBtnHtml = `<button class="category-button" id="${newDescId}" data-order-index="${order.length}">ОПИС</button>`;
 
-      order.push({
+      appendOrderItem({
         name: sub,
         size: diameter,
         price,
         extra: opisBtnHtml,
         details: { ...inputData }
-      });
+      }, getByHeader(row,'Найменування'));
 
 
       const orderIndex = order.length - 1;
@@ -1391,5 +1410,5 @@ function parsePrice(v) {
  };
  draftStorage.setItem('descriptionCounter','1');initOrderNoteEditor();reattachOpisHandlers();updateOrderView();
  signal.addEventListener('abort',()=>{cleanupOrderDragState();draft.clear();order.length=0;},{once:true});
- return {snapshot:()=>structuredClone(order)};
+ return {snapshot:()=>structuredClone(order),note:readOrderNote};
 }
