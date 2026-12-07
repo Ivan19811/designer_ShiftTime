@@ -46,7 +46,7 @@ export function validatePhone(phone, inputId = null, feedbackId = null) {
   const feedback = feedbackId ? document.getElementById(feedbackId) : null;
 
   if (!phone) return false;
-  if (/[^0-9+]/.test(phone)) {
+  if (!/^\+?\d+$/.test(phone)) {
     if (input) input.style.color = "red";
     if (feedback) {
       feedback.textContent = "❌ Номер може містити тільки цифри та '+'";
@@ -88,10 +88,16 @@ export function validatePhone(phone, inputId = null, feedbackId = null) {
   if (!isForeign && clean.length > 11) {
     if (input) input.value = "+38" + clean.slice(0, 10);
     if (feedback) {
-      input.style.color = "red";
+      if (input) input.style.color = "red";
       feedback.textContent = "❌ Зайві цифри видалено";
       feedback.style.color = "red";
     }
+    return false;
+  }
+
+  if (isForeign && clean.length < 9) {
+    if (input) input.style.color = "red";
+    if (feedback) feedback.textContent = "❌ У вашому номері не вистачає цифр";
     return false;
   }
 

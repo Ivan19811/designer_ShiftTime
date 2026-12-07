@@ -1,54 +1,23 @@
-// js/orders-send.js
-
-// --- guard від повторного підключення файлу ---
-if (window.__ORDERS_SEND_LOADED__) {
-  console.debug('[orders-send] already loaded — skip redefinition');
-} else {
-  window.__ORDERS_SEND_LOADED__ = true;
-
-  (function () {
-
-    // ========= CONFIG =========
-    const DEFAULT_TG_CHAT_ID = String(window.DEFAULT_TG_CHAT_ID ?? ''); // chat_id групи за замовчуванням
-    const STATUS_AFTER_SEND   = 'Виготовляється';                        // що ставити після відправки
-    const STATUS_URL          = '/api/orders/set-status';                // робочий ендпоінт статусів
-
-    // ========= HELPERS =========
-    const $  = (sel, root=document) => root.querySelector(sel);
-    const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
-
-    function getTemplates() {
-      try { return JSON.parse(localStorage.getItem('stTemplates') || '[]'); }
-      catch { return []; }
-    }
-    function compile(tpl, data) {
-      return (tpl || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => {
-        const v = data?.[k];
-        return (v == null) ? '' : String(v);
-      });
-    }
-    function sendViaShare(text) {
-      const url = `https://t.me/share/url?url=&text=${encodeURIComponent(text)}`;
-      window.open(url, '_blank');
-    }
-
-    // просте локальне оновлення бейджа статусу в DOM (опц.)
-    function updateOrderStatus(orderId, newStatus) {
-      const row =
-        document.querySelector(`.order-row[data-order-group="${orderId}"]`) ||
-        document.querySelector(`.order-row[data-order-id="${orderId}"]`) ||
-        document.querySelector(`[data-order-group="${orderId}"]`) ||
-        document.querySelector(`[data-order-id="${orderId}"]`);
-      if (!row) return;
-      setRowStatus(row, newStatus);
-    }
-
-    // ========= CSS модалки =========
+// 01692E: original message modal and template fields, authenticated TEST-only transport.
+// No legacy Apps Script, browser chat ID, global event interceptor or local template data.
+let modalGeneration=0;
+export function closeSendModal01692E(){modalGeneration++;document.getElementById('send-modal-root')?.remove();}
     function injectSendModalCss() {
       if (document.getElementById('send-modal-css')) return;
       const s = document.createElement('style');
       s.id = 'send-modal-css';
       s.textContent = `
+        #send-tpl-modal { position:fixed; inset:0; z-index:100000; }
+        #send-tpl-modal.hidden { display:none; }
+        #send-tpl-modal .send-box > .flex, #send-tpl-modal .send-box > .flex > .flex { display:flex; align-items:center; gap:8px; }
+        #send-tpl-modal .ml-auto { margin-left:auto; }
+        #send-tpl-modal .justify-between { justify-content:space-between; }
+        #send-tpl-modal .text-xs { font-size:12px; color:#a1a1aa; }
+        #send-tpl-modal h3 { font-size:16px; font-weight:600; margin:0; }
+        #send-tpl-modal select, #send-tpl-modal textarea, #send-tpl-modal button { background:#18181b; color:#e5e7eb; border:1px solid #3f3f46; border-radius:8px; padding:8px; }
+        #send-tpl-modal button:disabled { opacity:.5; cursor:not-allowed; }
+        #send-tpl-modal #send-tpl-send:not(:disabled) { background:#059669; color:white; }
+        #send-tpl-modal textarea { width:100%; box-sizing:border-box; font:14px monospace; }
         #send-tpl-modal .backdrop { position:absolute; inset:0; background:rgba(0,0,0,.5); }
         #send-tpl-modal .send-box{
           position:absolute; left:50%; top:50%; transform: translate(-50%,-50%);
@@ -104,9 +73,9 @@ if (window.__ORDERS_SEND_LOADED__) {
               class="w-full border border-zinc-800 rounded-lg bg-zinc-900/60 p-2 font-mono text-sm whitespace-pre"></textarea>
 
             <div class="flex items-center justify-between gap-2">
-              <div class="text-xs text-zinc-400">Після відправки статус стане “${STATUS_AFTER_SEND}”.</div>
+              <div class="text-xs text-zinc-400">TEST: повідомлення лише в окремий тестовий чат. Статус замовлення не змінюється.</div>
               <div class="flex items-center gap-2">
-                <button id="send-tpl-share"
+                <button id="send-tpl-share" disabled title="Вимкнено в TEST"
                         class="h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900/60">Відкрити в Telegram</button>
                 <button id="send-tpl-send"
                         class="h-9 px-3 rounded-lg bg-emerald-600 text-white">Надіслати ботом</button>
@@ -131,14 +100,13 @@ if (window.__ORDERS_SEND_LOADED__) {
 
       // backdrop click
       modal.addEventListener('click', (e) => {
-        if (e.target === modal.querySelector('.backdrop')) modal.classList.add('hidden');
+        if (e.target === modal.querySelector('.backdrop')) closeSendModal01692E();
       });
-      btnX.addEventListener('click', () => modal.classList.add('hidden'));
+      btnX.addEventListener('click', () => closeSendModal01692E());
 
       return modal;
     }
 
-    // ========= Normalizers =========
     function normalizeForTemplate(ds) {
       const val = (...keys) => {
         for (const k of keys) {
@@ -193,7 +161,7 @@ if (window.__ORDERS_SEND_LOADED__) {
         createdAt
       };
     }
-    window.normalizeForTemplate = normalizeForTemplate;
+
 
     function buildDataset(tplData = {}, rowEl, orderData = {}) {
       const row = (rowEl && rowEl.dataset) || {};
@@ -290,425 +258,37 @@ if (window.__ORDERS_SEND_LOADED__) {
       ds.clientfirstname  = ds.clientFirstname;
       ds.clientpatronymic = ds.clientPatronymic;
 
-      console.log('[buildDataset] final:', ds);
+
       return ds;
     }
-    window.buildDataset = buildDataset;
 
-    // ========= API wrappers (Telegram) =========
-    window.sendViaBot ??= async function sendViaBot({ chatId, text, messageThreadId }) {
-      const payload = { text };
-      if (chatId) payload.chatId = chatId;
-      if (messageThreadId) payload.messageThreadId = messageThreadId;
 
-      const res = await fetch('/api/telegram/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
 
-      let data;
-      try { data = await res.clone().json(); }
-      catch { data = { success:false, error: await res.text() }; }
-
-      if (!res.ok || data?.success === false) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
-      }
-      // { success:true, messageId, chatId }
-      return data;
-    };
-
-    window.editViaBot ??= async function editViaBot({ chatId, messageId, text, parseMode }) {
-      const payload = { chatId, messageId: Number(messageId), text };
-      if (parseMode) payload.parseMode = parseMode;
-
-      const res = await fetch('/api/telegram/edit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      let data;
-      try { data = await res.clone().json(); }
-      catch { data = { success:false, error: await res.text() }; }
-
-      if (!res.ok || data?.success === false) {
-        throw new Error(data?.error || `HTTP ${res.status}`);
-      }
-      return data; // { success:true }
-    };
-
-    // ========= Backend: статус у таблиці (опц.) =========
-    async function persistStatusToSheet(order_group, status) {
-      order_group = String(order_group ?? '').trim();
-      status      = String(status ?? '').trim();
-      if (!order_group || !status) throw new Error('order_group/status required');
-
-      const r = await fetch(STATUS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_group, status })
-      });
-
-      let j = null, raw = '';
-      try { j = await r.clone().json(); } catch { raw = await r.text(); }
-
-      console.log('[set-status] payload:', { order_group, status });
-      console.log('[set-status] response:', r.status, j || raw);
-
-      if (!r.ok || j?.success === false) throw new Error(j?.error || raw || 'set-status failed');
-      return true;
-    }
-
-    // ========= OPEN MODAL =========
-    async function openSendModal({ rowEl, orderData }) {
-      const modal = ensureModal();
-      if (!modal) return;
-
-      // збережемо OG у модалку для додаткового джерела
-      const guessOg =
-        rowEl?.dataset?.order_group || rowEl?.dataset?.og ||
-        orderData?.order_group     || orderData?.og      || '';
-      modal.dataset.og = guessOg;
-      modal._row = rowEl;
-
-      // ЕЛЕМЕНТИ
-      const select      = modal.querySelector('#send-tpl-select');
-      const editor      = modal.querySelector('#send-tpl-preview');
-      const closeBtn    = modal.querySelector('#send-tpl-close');
-      const shareBtn    = modal.querySelector('#send-tpl-share');
-      const sendBtn     = modal.querySelector('#send-tpl-send');
-      const destEl      = modal.querySelector('#send-dest');
-      const footExtra   = modal.querySelector('.foot-extra');
-
-      // ДАНІ
-      const base   = { ...(rowEl?.dataset || {}), ...(orderData || {}) };
-      const rawTpl = normalizeForTemplate(base);
-      const build  = () => buildDataset(rawTpl, rowEl, orderData);
-
-      // ШАБЛОНИ
-      const templates = getTemplates() || [];
-      if (select) {
-        select.innerHTML = '';
-        if (!templates.length) {
-          select.disabled = true;
-          select.insertAdjacentHTML('beforeend', '<option value="">Немає шаблонів</option>');
-        } else {
-          select.disabled = false;
-          for (const t of templates) {
-            const opt = document.createElement('option');
-            opt.value = t.id;
-            opt.textContent = t.name || '(без назви)';
-            select.appendChild(opt);
-          }
-          const saved = localStorage.getItem('stTplPreferredId');
-          select.value = (saved && templates.some(t => t.id === saved)) ? saved : templates[0].id;
-        }
-      }
-
-      const runCompile = (tpl, data) =>
-        (window.TemplateEngine?.render)
-          ? window.TemplateEngine.render(tpl, data)
-          : compile(tpl, data);
-
-      const render = () => {
-        if (!editor) return;
-        const ds  = build();
-        const tpl = templates.find(x => x.id === (select?.value || ''))?.content || '';
-        editor.value = runCompile(tpl, ds);
-        console.log('[buildDataset]', ds);
-      };
-
-      const who = [rawTpl.clientName, rawTpl.phone].filter(Boolean).join(' ').trim();
-      if (destEl) destEl.textContent = who || 'невідомо';
-      if (select) {
-        select.onchange = () => { localStorage.setItem('stTplPreferredId', select.value); render(); };
-      }
-      if (closeBtn) closeBtn.onclick = () => { modal.classList.add('hidden'); document.body.style.overflow = ''; };
-      if (shareBtn) shareBtn.onclick = () => editor && sendViaShare(editor.value);
-
-      // --- CHAT ID блок (інпут + нижня кнопка) ---
-      const chatIdWrap = (() => {
-        const exists = modal.querySelector('[data-chatid-wrap]');
-        if (exists) return exists;
-        const d = document.createElement('div');
-        d.setAttribute('data-chatid-wrap', '1');
-        d.className = 'foot-extra';
-        d.innerHTML = `
-          <input id="chatIdInput" class="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm"
-                 placeholder="chatId групи (наприклад -4945796658)" />
-          <button type="button" data-action="send-bot"
-                  class="px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-sm">
-            Надіслати ботом
-          </button>
-        `;
-        modal.querySelector('.send-box').appendChild(d);
-        return d;
-      })();
-
-      const chatIdInput   = chatIdWrap.querySelector('#chatIdInput');
-      const chatIdInitial =
-        orderData?.telegramChatId ||
-        rowEl?.dataset?.telegramChatId ||
-        DEFAULT_TG_CHAT_ID || '';
-      if (chatIdInitial) chatIdInput.value = chatIdInitial;
-      const getChatId = () =>
-        String(chatIdInput?.value || rowEl?.dataset?.telegramChatId || DEFAULT_TG_CHAT_ID || '').trim();
-
-      // --- helper: order_group/AW ---
-      function resolveOrderGroup(ds = {}) {
-        const c = [];
-        const push = v => { const s = (v ?? '').toString().trim(); if (s) c.push(s); };
-
-        // data-* з рядка
-        const d = rowEl?.dataset || {};
-        push(d.order_group); push(d.orderGroup); push(d.og); push(d.aw);
-        push(d.orderid); push(d.orderId); push(d.id);
-
-        // із нормалізованих ключів
-        push(ds.order_group); push(ds.orderGroup); push(ds.orderId); push(ds.orderid);
-
-        // із сирих orderData
-        push(orderData?.order_group); push(orderData?.orderGroup);
-        push(orderData?.orderId); push(orderData?.orderid); push(orderData?.id);
-
-        // із модалки (передали на початку)
-        push(modal.dataset.og);
-
-        // пріоритет довгого числового (класичний AW)
-        const numeric = c.find(s => /^\d{6,}$/.test(s));
-        return numeric || (c.find(Boolean) || '');
-      }
-
-      // --- КНОПКА «Оновити ботом» ---
-      let editBtn = modal.querySelector('[data-action="tg-edit"]');
-      if (!editBtn) {
-        editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.setAttribute('data-action', 'tg-edit');
-        editBtn.className = 'h-9 px-3 rounded-lg border border-zinc-800 bg-zinc-900/60';
-        editBtn.textContent = 'Оновити ботом';
-        modal.querySelector('.send-box').appendChild(editBtn);
-      }
-
-      // savedMsg: з dataset або localStorage
-      const ogForEdit =
-        resolveOrderGroup(build()) ||
-        modal.dataset.og ||
-        rowEl?.dataset?.order_group ||
-        rowEl?.dataset?.og || '';
-
-      const fromRow = (rowEl?.dataset?.tgMsgId && rowEl?.dataset?.tgChatId)
-        ? { messageId: rowEl.dataset.tgMsgId, chatId: rowEl.dataset.tgChatId }
-        : null;
-      let fromLs = null;
-      if (ogForEdit) {
-        try { fromLs = JSON.parse(localStorage.getItem(`tg-msg-${ogForEdit}`) || 'null'); }
-        catch { fromLs = null; }
-      }
-      let savedMsg = fromRow || fromLs || null;
-      editBtn.style.display = savedMsg ? '' : 'none';
-
-      if (savedMsg) {
-        editBtn.onclick = async () => {
-          const chatId    = savedMsg.chatId || getChatId();
-          const messageId = savedMsg.messageId;
-          const newText   = editor ? String(editor.value || '').trim() : '';
-          if (!chatId || !messageId) return alert('Немає chatId або messageId для редагування.');
-          if (!newText) return alert('Текст порожній.');
-          editBtn.disabled = true;
-          try {
-            await editViaBot({ chatId, messageId, text: newText });
-            window.toast && toast('Повідомлення оновлено ✅');
-          } catch (e) {
-            console.error('Edit error:', e);
-            alert('❌ ' + (e?.message || e));
-          } finally {
-            editBtn.disabled = false;
-          }
-        };
-      }
-
-      // --- ВІДПРАВКА: верхня кнопка ---
-      if (sendBtn) {
-        sendBtn.onclick = async () => {
-          const chatId = getChatId();
-          if (!chatId) return alert('Немає chatId. Вкажіть його в полі.');
-          const msg = editor ? String(editor.value || '').trim() : '';
-          if (!msg) return alert('Текст повідомлення порожній.');
-
-          sendBtn.disabled = true;
-          try {
-            const resp = await sendViaBot({
-              chatId,
-              text: msg,
-              messageThreadId: orderData?.telegramTopicId || ''
-            });
-
-            const og = resolveOrderGroup(build());
-            if (og && resp?.messageId) {
-              rowEl.dataset.tgChatId = resp.chatId || chatId;
-              rowEl.dataset.tgMsgId  = resp.messageId;
-              localStorage.setItem(`tg-msg-${og}`, JSON.stringify({
-                chatId: resp.chatId || chatId,
-                messageId: resp.messageId
-              }));
-            }
-
-            // зробити редагування доступним одразу (НЕ залежить від статусу)
-            savedMsg = { chatId: resp.chatId || chatId, messageId: resp.messageId };
-            if (editBtn) editBtn.style.display = '';
-
-            // статус — опційно
-            try {
-              const ogId = og || ogForEdit;
-              if (ogId) {
-                await persistStatusToSheet(ogId, STATUS_AFTER_SEND);
-                setRowStatus(rowEl, STATUS_AFTER_SEND);
-                try { updateOrderStatus(ogId, STATUS_AFTER_SEND); } catch {}
-              }
-            } catch (e) {
-              console.warn('Не вдалося оновити статус:', e);
-            }
-
-            modal.classList.add('hidden');
-            document.body.style.overflow = '';
-            window.toast && toast('Надіслано ✅');
-          } catch (e) {
-            console.error('Send error:', e);
-            alert('❌ ' + (e?.message || e));
-          } finally {
-            sendBtn.disabled = false;
-          }
-        };
-      }
-
-      // --- ВІДПРАВКА: нижня кнопка біля chatId ---
-      const sendBotBtn = chatIdWrap.querySelector('[data-action="send-bot"]');
-      if (sendBotBtn) {
-        sendBotBtn.onclick = async () => {
-          const chatId = getChatId();
-          if (!chatId) return alert('Немає chatId. Вкажіть його в полі.');
-          const msg = editor ? String(editor.value || '').trim() : '';
-          if (!msg) return alert('Текст повідомлення порожній.');
-
-          sendBotBtn.disabled = true;
-          try {
-            const resp = await sendViaBot({
-              chatId,
-              text: msg,
-              messageThreadId: orderData?.telegramTopicId || ''
-            });
-
-            const og = resolveOrderGroup(build());
-            if (og && resp?.messageId) {
-              rowEl.dataset.tgChatId = resp.chatId || chatId;
-              rowEl.dataset.tgMsgId  = resp.messageId;
-              localStorage.setItem(`tg-msg-${og}`, JSON.stringify({
-                chatId: resp.chatId || chatId,
-                messageId: resp.messageId
-              }));
-            }
-
-            savedMsg = { chatId: resp.chatId || chatId, messageId: resp.messageId };
-            if (editBtn) editBtn.style.display = '';
-
-            try {
-              const ogId = og || ogForEdit;
-              if (ogId) {
-                await persistStatusToSheet(ogId, STATUS_AFTER_SEND);
-                setRowStatus(rowEl, STATUS_AFTER_SEND);
-                try { updateOrderStatus(ogId, STATUS_AFTER_SEND); } catch {}
-              }
-            } catch (e) {
-              console.warn('Не вдалося оновити статус:', e);
-            }
-
-            modal.classList.add('hidden');
-            document.body.style.overflow = '';
-            window.toast && toast('Надіслано ✅');
-          } catch (e) {
-            console.error('Send error (bot):', e);
-            alert('❌ ' + (e?.message || e));
-          } finally {
-            sendBotBtn.disabled = false;
-          }
-        };
-      }
-
-      // показати модалку й перший рендер
-      modal.classList.remove('hidden');
-      document.body.style.overflow = 'hidden';
-      render();
-    }
-
-    // зробимо доступним з інших скриптів
-    window.openSendTplModal = openSendModal;
-
-    // ========= Автокнопка 📤 у рядках (якщо потрібно) =========
-    function ensureActionsCell(row) {
-      return row.querySelector('.order-actions,[data-col="actions"]') || row;
-    }
-    function mountSendButtons() {
-      const rows = $$('#ordersBody .order-row, #ordersBody [data-order-id]');
-      rows.forEach(row => {
-        if (row.querySelector('.btn-send-tpl')) return;
-        const where = ensureActionsCell(row);
-        const btn = document.createElement('button');
-        btn.className = 'btn-send-tpl h-8 px-2 rounded-lg border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-sm';
-        btn.title = 'Надіслати в Telegram';
-        btn.textContent = '📤';
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openSendModal({ rowEl: row, orderData: row.dataset });
-        });
-        where.appendChild(btn);
-      });
-    }
-    window.mountSendButtons = mountSendButtons;
-
-    // додатково: підтримка вже існуючих кнопок у твоїй верстці
-    document.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-action="open-send-modal"]');
-      if (!btn) return;
-      const rowEl = btn.closest('tr') || btn.closest('[data-order-id],[data-order-group]');
-      const orderData = rowEl ? rowEl.dataset : {};
-      openSendModal({ rowEl, orderData });
-    });
-
-    // ========= Стилі бейджа статусу + апдейти рядка =========
-    function applyStatusStyles(pill, ok) {
-      if (!pill) return;
-      const cls = pill.classList;
-      cls.remove('border-zinc-600/30','bg-zinc-800/50','text-zinc-300',
-                 'border-emerald-500/30','bg-emerald-500/10','text-emerald-300');
-      if (ok) {
-        cls.add('border-emerald-500/30','bg-emerald-500/10','text-emerald-300');
-      } else {
-        cls.add('border-zinc-600/30','bg-zinc-800/50','text-zinc-300');
-      }
-    }
-    function setRowStatus(rowEl, newLabel = STATUS_AFTER_SEND) {
-      if (!rowEl) return;
-      const og = rowEl.dataset.orderGroup || rowEl.dataset.order_group || rowEl.dataset.orderId || '';
-      const pillRoot =
-        (og && document.getElementById(`status-pill-${og}`)) ||
-        rowEl.querySelector('[id^="status-pill-"]') ||
-        rowEl.querySelector('[data-status],[data-label]') ||
-        null;
-
-      const labelEl = pillRoot?.querySelector('[data-label]') || pillRoot;
-      if (labelEl) labelEl.textContent = newLabel;
-
-      const dot = rowEl.querySelector('.status-dot');
-      if (dot) {
-        dot.classList.remove('bg-zinc-500','bg-emerald-400');
-        dot.classList.add('bg-emerald-400');
-      }
-      applyStatusStyles(pillRoot, true);
-      rowEl.dataset.status = newLabel;
-    }
-    window.setRowStatus = setRowStatus;
-
-  })(); // end IIFE
+export async function openSendModal01692E(g,{getTemplates,send,scope,isCurrent=()=>true}){
+ closeSendModal01692E();const generation=modalGeneration;
+ const current=()=>generation===modalGeneration&&isCurrent();
+ const templates=await getTemplates();if(!current())return;
+ const modal=ensureModal(),select=modal.querySelector('#send-tpl-select'),editor=modal.querySelector('#send-tpl-preview'),dest=modal.querySelector('#send-dest'),sendBtn=modal.querySelector('#send-tpl-send'),footer=modal.querySelector('.foot-extra');
+ const orderData={...g.head,orderId:g.head.id,itemsList:g.rows.filter(r=>r.product).map(r=>[r.product,r.size,r.price&&r.price+' грн'].filter(Boolean).join(' — ')).join('\n')};
+ const ds=buildDataset(normalizeForTemplate(orderData),null,orderData);
+ dest.textContent='Окремий тестовий чат (налаштування Render)';
+ footer.textContent=send?'Перевірте текст і не використовуйте реальні контакти у тестовому чаті.':'TEST: надсилання ботом вимкнено на сервері.';
+ for(const t of templates){const opt=document.createElement('option');opt.value=t.id;opt.textContent=t.name;select.append(opt);}
+ const render=()=>{const t=templates.find(x=>x.id===select.value);editor.value=window.TemplateEngine.render(t?.content||'',ds);};
+ select.onchange=render;render();sendBtn.disabled=!send;
+ if(send)sendBtn.onclick=async()=>{
+  if(!current()||sendBtn.disabled)return;const text=editor.value.trim();if(!text||text.length>4000){footer.textContent='Введіть від 1 до 4000 символів.';return;}
+  // Persist a request identifier (not message text) for safe repeat after an uncertain response.
+  sendBtn.disabled=true;let hash;try{hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).map(x=>x.toString(16).padStart(2,'0')).join('');}catch{if(current()){footer.textContent='Не вдалося сформувати ID повідомлення.';sendBtn.disabled=false;}return;}if(!current())return;sendBtn.disabled=false;
+  const key='st.crm.tg.pending.v1:'+JSON.stringify([scope.accountId,scope.storeId,scope.userId,String(g.head.orderGroup)]);
+  let pending;try{pending=JSON.parse(localStorage.getItem(key)||'null');}catch{footer.textContent='Сховище недоступне. Запис заблоковано.';return;}
+  if(pending&&pending.hash!==hash){footer.textContent='Попереднє повідомлення ще не підтверджено. Відновіть попередній текст і перевірте тестовий чат; новий запис заблоковано.';return;}
+  if(!confirm(pending?'Перевірити попередню спробу? Якщо сервер уже прийняв цей ID, повторного надсилання не буде.':'Надіслати повідомлення в окремий TEST чат Telegram?'))return;
+  const requestId=pending?.requestId||crypto.randomUUID();try{localStorage.setItem(key,JSON.stringify({requestId,hash}));}catch{footer.textContent='Не вдалося зберегти ID запиту.';return;}
+  sendBtn.disabled=true;editor.disabled=true;select.disabled=true;
+  try{const result=await send({orderGroup:String(g.head.orderGroup),requestId,text});if(result.ok){try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p?.requestId===requestId)localStorage.removeItem(key);}catch{}if(current()){footer.textContent='Надіслано в TEST чат. ID: '+result.messageId;sendBtn.disabled=true;}}}
+  catch(e){if(current()){footer.textContent='Не вдалося підтвердити надсилання. Перевірте чат. Автоматичного повтору немає. ['+e.message+']';sendBtn.disabled=false;}}
+  finally{if(current()){editor.disabled=false;select.disabled=false;}}
+ };
+ modal.classList.remove('hidden');
 }

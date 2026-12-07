@@ -29,7 +29,7 @@
       const parts = String(path).split('.');
       let cur = (parts[0] === 'this') ? (obj.this ?? obj) : obj;
       for (const p of (parts[0] === 'this' ? parts.slice(1) : parts)) {
-        if (cur == null) return '';
+        if (cur == null || ['__proto__','constructor','prototype'].includes(p) || !Object.hasOwn(Object(cur),p)) return '';
         cur = cur[p];
       }
       return cur;
@@ -82,7 +82,7 @@
 
       // inline helpers: {{helper key}}
       out = out.replace(/{{\s*(\w+)\s+([\w.]+)\s*}}/g, (m, h, p) => {
-        if (H[h]) return String(H[h](resolve(ctx, p), ctx) ?? '');
+        if (Object.hasOwn(H,h) && typeof H[h] === 'function') return String(H[h](resolve(ctx, p), ctx) ?? '');
         return m;
       });
 

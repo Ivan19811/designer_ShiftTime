@@ -33,3 +33,31 @@ export async function writeUkrStatus01692(input){
  if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
  if(data.stage!=='01692'||data.ok!==true)throw Error('CRM_STATUS_INVALID_RESPONSE_01692');return data;
 }
+
+// Archive uses the same authorized API and a revision from the current source group.
+async function archiveRequest01692D2(path,{method='GET',body,signal}={}){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const timeout=AbortSignal.timeout(90000);const res=await fetch(ssoApiBase01581()+'/crm-data/'+path,{method,headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.archive.response',{route:'/crm-data/order-archive',httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!=='01692D2')throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return data;
+}
+export async function readArchive01692D2(signal){const d=await archiveRequest01692D2('archived-orders',{signal});if(!Array.isArray(d.rows))throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d.rows;}
+export async function checkArchive01692D2(action,orderGroup,signal){const d=await archiveRequest01692D2('order-archive-check?'+new URLSearchParams({action,orderGroup}),{signal});if(d.orderGroup!==orderGroup||! /^[a-f0-9]{64}$/.test(d.revision)||!Number.isInteger(d.count)||d.count<1)throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d;}
+export async function moveArchive01692D2(body){const d=await archiveRequest01692D2('order-archive',{method:'POST',body});if(d.ok!==true||d.orderGroup!==body.orderGroup)throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d;}
+
+async function deliveryRequest01692E(path,body,signal,stage='01692E'){
+ const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
+ const timeout=AbortSignal.timeout(90000);const res=await fetch(ssoApiBase01581()+'/crm-data/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.delivery.response',{route:'/crm-data/'+path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
+ if(data.stage!==stage)throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return data;
+}
+export async function trackNp01692E(body){const d=await deliveryRequest01692E('np-status',body);if(d.ok!==true||d.ttn!==body.expectedTtn||typeof d.code!=='string')throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return d;}
+export async function readMessageTemplates01692E(signal){const d=await deliveryRequest01692E('message-templates',null,signal);if(!Array.isArray(d.templates))throw Error('CRM_TG_TEMPLATES_INVALID_01692E');return d.templates;}
+export async function sendTestTelegram01692E(body){const d=await deliveryRequest01692E('telegram-send',body);if(d.ok!==true||!/^\d+$/.test(d.messageId))throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return d;}
+
+export async function readTemplateSettings01692E1(signal){return deliveryRequest01692E('template-settings',null,signal,'01692E1');}
+export async function saveTemplateSettings01692E1(body){return deliveryRequest01692E('template-settings',body,undefined,'01692E1');}
+
+export async function trackNpBatch01692E1(body){const d=await deliveryRequest01692E('np-status-batch',body,undefined,'01692E1');if(d.ok!==true||!Array.isArray(d.results)||d.results.length!==body.items.length)throw Error('CRM_NP_BATCH_RESPONSE_INVALID_01692E1');return d;}

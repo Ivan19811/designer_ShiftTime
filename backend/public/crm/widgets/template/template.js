@@ -1,25 +1,14 @@
 // Ізолюємо у неймспейс, щоб не конфліктуватиfunction getAvailableKeys()
 export const TemplateWidget = (() => {
-  const LS_KEY = 'stTemplates';
-  let state = {
-    templates: [],
-    activeId: null,
-    activeActionIdx: null, // <— додано
-    keys: [],
-  };
-
-  // ===== Helpers: storage =====
-  function load() {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      state.templates = raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      console.error('❌ Помилка читання шаблонів із localStorage', e);
-      state.templates = [];
-    }
-  }
-  function persist() {
-    localStorage.setItem(LS_KEY, JSON.stringify(state.templates));
+  let state={templates:[],activeId:null,activeActionIdx:null,keys:[]};
+  let lifecycle, revision=0, saveRemote, writable=false, current=()=>false, saving=false;
+  function notice(text){const n=byId('tpl-server-status');if(n)n.textContent=text;}
+  function persist(){notice('Незбережені зміни — натисніть «Зберегти».');}
+  function capture(){if(!writable)return;const t=getActive();if(t){t.name=byId('tpl-name').value;t.content=byId('tpl-editor').value;t.updatedAt=Date.now();}}
+  async function commit(){if(!writable||saving||!current())return;capture();saving=true;const root=byId('template-settings');root.inert=true;const signal=lifecycle;
+   try{const data=await saveRemote({revision,templates:state.templates});if(signal.aborted||!current())return;revision=data.revision;state.templates=data.templates;renderList('');notice('Збережено на сервері.');}
+   catch(e){if(!signal.aborted&&current())notice('Не вдалося підтвердити збереження. ['+e.message+'] Зміни залишено у формі; при конфлікті відкрийте модуль повторно.');}
+   finally{if(!signal.aborted){saving=false;root.inert=false;}}
   }
 
   // ===== Keys from Google Sheet (static list + extensible) =====
@@ -111,10 +100,8 @@ export const TemplateWidget = (() => {
       li.className = `px-2 py-1 rounded cursor-pointer flex items-center justify-between ${
         t.id === state.activeId ? 'bg-blue-50 border border-blue-200' : ''
       }`;
-      li.onclick = () => openTemplate(t.id);
-      li.innerHTML = `<span title="Оновлено: ${new Date(
-        t.updatedAt || Date.now()
-      ).toLocaleString()}">${t.name || '(без назви)'}</span>`;
+      li.onclick = () => {capture();openTemplate(t.id);};
+      const label=document.createElement('span');label.textContent=t.name||'(без назви)';li.append(label);
       ul.appendChild(li);
     });
   }
@@ -157,7 +144,7 @@ export const TemplateWidget = (() => {
       del.textContent = '✕';
       del.title = 'Видалити кнопку';
       del.onclick = () => {
-        if (!confirm('Видалити цю кнопку?')) return;
+        if (!writable||!confirm('Видалити цю кнопку?')) return;
         removeAction(idx);
       };
 
@@ -201,6 +188,7 @@ export const TemplateWidget = (() => {
 
   // ===== CRUD =====
   function createNew() {
+    capture();
     const id = crypto.randomUUID();
     const t = {
       id,
@@ -216,6 +204,7 @@ export const TemplateWidget = (() => {
   }
 
   function saveActive(patch) {
+    capture();
     const t = getActive();
     if (!t) return;
     Object.assign(t, patch || {});
@@ -228,7 +217,7 @@ export const TemplateWidget = (() => {
     if (!state.activeId) return;
     const idx = state.templates.findIndex((x) => x.id === state.activeId);
     if (idx > -1) {
-      if (!confirm('Видалити поточний шаблон?')) return;
+      
       state.templates.splice(idx, 1);
       state.activeId = null;
       state.activeActionIdx = null;
@@ -265,57 +254,6 @@ export const TemplateWidget = (() => {
 
   // ===== Preview =====
 // ПОВНА заміна compile(...)
-function compile(content, data) {
-  const d = data || {};
-
-  // coalesce: беремо перше значення, яке НЕ undefined/NULL і не порожній рядок.
-  // ВАЖЛИВО: 0 вважаємо валідним (НЕ порожнім).
-  const coalesce = (...vals) => {
-    for (const v of vals) {
-      if (v !== undefined && v !== null) {
-        if (typeof v === 'string') {
-          if (v.trim() !== '') return v;
-        } else {
-          return v; // 0, false, числа тощо — валідні
-        }
-      }
-    }
-    return undefined;
-  };
-
-  // Акуратні фолбеки (без підміни "0" на інше)
-  const F = {
-    clientName:  x => coalesce(x.clientName, [x.clientSurname, x.clientFirstname].filter(Boolean).join(' ').trim()),
-    npWarehouse: x => coalesce(x.npWarehouse, x.warehouse, x.warehouseNumber),
-    // ГОЛОВНЕ: priceClient НЕ підміняємо на sale.
-    // Якщо хочеш запасний ключ — лишаємо тільки forClient.
-
-    sale:        x => coalesce(x.sale, x.discount),   // знижка
-    salePrice:   x => coalesce(x.salePrice),          // продажу
-    priceClient: x => coalesce(x.priceClient),        // для клієнта
- 
-
-    itemsList:   x => coalesce(x.itemsList, x.items, x.items_list),
-    note:        x => coalesce(x.note, x.comment),
-  };
-
-  return String(content || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => {
-    // 1) пряме значення
-    const direct = coalesce(d[k]);
-    if (direct !== undefined) return String(direct);
-
-    // 2) фолбек з карти F
-    if (F[k]) {
-      const fb = F[k](d);
-      if (fb !== undefined) return String(fb);
-    }
-
-    // 3) підсвічуємо відсутнє
-    return `{{${k}}}`;
-  });
-}
-
-
   function getTestData() {
     const el = byId('tpl-test-json');
     const raw = el ? el.value.trim() : '';
@@ -330,7 +268,7 @@ function compile(content, data) {
   function refreshPreview() {
     const content = (byId('tpl-editor').value || '');
     const data = getTestData() || defaultPreviewData();
-    byId('tpl-preview').textContent = compile(content, data);
+    byId('tpl-preview').textContent = window.TemplateEngine.render(content, data);
   }
 
   function defaultPreviewData() {
@@ -413,8 +351,8 @@ function initSplit3(){
     start.r  = right.offsetWidth;
     start.tot = start.l + start.c + start.r;
     document.body.classList.add('tpl-ns');
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', end);
+    window.addEventListener('mousemove', onMove,{signal:lifecycle});
+    window.addEventListener('mouseup', end,{signal:lifecycle});
   }
 
   function onMove(e){
@@ -491,7 +429,8 @@ function initSplit3(){
     if (localStorage.getItem('stTpl3Hidden:'+w) === '1') setHidden(w, true);
   });
 
-  window.addEventListener('resize', applyFromRatios);
+  window.addEventListener('resize', applyFromRatios,{signal:lifecycle});
+  lifecycle.addEventListener('abort',()=>document.body.classList.remove('tpl-ns'),{once:true});
 }
 
 
@@ -541,7 +480,7 @@ function initSplit3(){
       startLeft = left.getBoundingClientRect().width;
       dragging = true;
       document.body.classList.add('tpl-ns');
-      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mousemove', onMove,{signal:lifecycle});
       window.addEventListener('mouseup', onUp);
     });
   }
@@ -554,15 +493,7 @@ function bind() {
   const btnDel  = byId('tpl-delete');
 
   if (btnNew)  btnNew.onclick = () => createNew();
-  if (btnSave) btnSave.onclick = () => {
-    const t = getActive(); if (!t) return;
-    const nameEl   = byId('tpl-name');
-    const editorEl = byId('tpl-editor');
-    saveActive({
-      name:    nameEl   ? nameEl.value   : t.name,
-      content: editorEl ? editorEl.value : t.content,
-    });
-  };
+  if (btnSave) btnSave.onclick = commit;
   if (btnDel) btnDel.onclick = () => { if (confirm('Видалити поточний шаблон?')) destroyActive(); };
 
   // --- Пошук у списку шаблонів ---
@@ -621,15 +552,13 @@ function bind() {
 
   if (editorEl) {
     autogrow(editorEl);
-    editorEl.addEventListener('input', () => { autogrow(editorEl); refreshPreview(); });
+    editorEl.addEventListener('input', () => { autogrow(editorEl); refreshPreview();persist(); });
+    byId('tpl-name').addEventListener('input',persist);
   }
 
   // зберігаємо/відновлюємо вміст JSON між відкриттями
   if (testEl) {
-    const saved = localStorage.getItem('stTplTestJson');
-    if (saved && !testEl.value) testEl.value = saved;
     testEl.addEventListener('input', () => {
-      localStorage.setItem('stTplTestJson', testEl.value);
       refreshPreview();
     });
   }
@@ -668,7 +597,8 @@ function bind() {
   document.addEventListener('keydown', (e) => {
     if (!modal || modal.classList.contains('hidden')) return;
     if (e.key === 'Escape') showModal(false);
-  });
+  },{signal:lifecycle});
+  lifecycle.addEventListener('abort',()=>{if(modal&&!modal.classList.contains('hidden'))showModal(false);},{once:true});
 
   // виділити/копіювати
   if (selectJson) selectJson.onclick = () => { if (testEl) { testEl.focus(); testEl.select(); } };
@@ -708,43 +638,20 @@ function bind() {
   }
 }
 
-  function ensureInitial() {
-    if (state.templates.length === 0) {
-      createNew();
-    } else {
-      openTemplate(state.templates[0].id);
-    }
+  function initTemplateSettings({data,signal,save,isCurrent,canWrite}){
+    lifecycle=signal;current=isCurrent;saveRemote=save;revision=data.revision;writable=canWrite;saving=false;
+    state={templates:structuredClone(data.templates),activeId:null,activeActionIdx:null,keys:getAvailableKeys()};
+    mountKeysSelect();bind();renderList('');if(state.templates.length)openTemplate(state.templates[0].id);
+    const root=byId('template-settings');
+    const file=byId('tpl-import');file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1600000)throw Error('Завеликий файл');const incoming=JSON.parse(await f.text());if(!current()||signal.aborted)return;
+      if(!Array.isArray(incoming)||incoming.length>50||new Set(incoming.map(t=>t?.id)).size!==incoming.length||incoming.some(t=>!t||typeof t.id!=='string'||!t.id||t.id.length>100||typeof t.name!=='string'||!t.name.trim()||t.name.length>150||typeof t.content!=='string'||t.content.length>8000||(t.actions!==undefined&&(!Array.isArray(t.actions)||t.actions.length>20||t.actions.some(a=>!a||a.type!=='telegram'||typeof a.label!=='string'||a.label.length>150)))))throw Error('Неправильний формат stTemplates');
+      if(!confirm('Замінити список шаблонів імпортованим? Зміни будуть застосовані лише після «Зберегти».'))return;
+      state.templates=incoming.map(t=>({id:t.id,name:t.name,content:t.content,actions:(t.actions||[]).map(a=>({type:a.type,label:a.label})),updatedAt:Number.isSafeInteger(t.updatedAt)&&t.updatedAt>=0&&t.updatedAt<=8640000000000000?t.updatedAt:0}));state.activeId=null;state.activeActionIdx=null;renderList('');if(incoming.length)openTemplate(incoming[0].id);else{byId('tpl-name').value='';byId('tpl-editor').value='';renderActions([]);refreshPreview();}persist();
+    }catch(e){if(current())notice('Імпорт не виконано: '+e.message);}finally{file.value='';}};
+    if(!writable){for(const id of ['tpl-new','tpl-save','tpl-delete','tpl-name','tpl-editor','tpl-add-action','tpl-action-save','tpl-import','tpl-insert-key-btn','tpl-emoji'])byId(id).disabled=true;notice('TEST: редагування шаблонів вимкнено.');}
+    else notice('Шаблони завантажено з сервера.');
+    requestAnimationFrame(()=>{if(!signal.aborted&&current())initSplit3();});renderActionSettings();
+    signal.addEventListener('abort',()=>{state={templates:[],activeId:null,activeActionIdx:null,keys:[]};},{once:true});
   }
-
-  // ===== Public API =====
-function initTemplateSettings() {
-  load();
-  state.keys = getAvailableKeys();
-  mountKeysSelect();
-  bind();
-  renderList('');
-  ensureInitial();
-
-  // важливо: ресайзери тільки після того, як DOM намальовано
-  requestAnimationFrame(() => {
-    initSplit3();
-  });
-
-  renderActionSettings();
-}
-
-
-  function getTemplates() {
-    load();
-    return state.templates.slice();
-  }
-
-  function getActiveTemplate() {
-    return getActive();
-  }
-
-  return { initTemplateSettings, getTemplates, getActiveTemplate };
+  return {initTemplateSettings};
 })();
-
-
-// заміни свою compile на цю версію

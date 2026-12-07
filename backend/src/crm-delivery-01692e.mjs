@@ -1,7 +1,7 @@
 // TEST-only shipment tracking and explicit Telegram test messages. No carrier creation.
 import {createHash} from 'node:crypto';
 import {groupSnapshot01691} from './crm-order-contact-01691.mjs';
-import {novaPoshtaTracking01692E,assertNovaPoshtaRateLimit01542} from './nova-poshta-directory-01542.mjs';
+import {novaPoshtaTracking01692E,novaPoshtaTrackingBatch01692E1,assertNovaPoshtaRateLimit01542} from './nova-poshta-directory-01542.mjs';
 const s=v=>String(v??'').trim();
 const err=(code,statusCode=400)=>Object.assign(new Error(code),{statusCode});
 const codes=Object.freeze({'1':'Комплектується','4':'Відправлено','41':'Відправлено','5':'В дорозі','6':'В дорозі','7':'Прибув у відділення','8':'Прибув у відділення','9':'Отримано','10':'Отримано','11':'Отримано','101':'В дорозі','102':'Відмова','103':'Відмова','108':'Відмова','106':'Повернення'});
@@ -57,4 +57,21 @@ export async function telegramSend01692E({input,identity,env,recheck,verifyGroup
   const data=await response.json();if(!response.ok||data?.ok!==true||!Number.isInteger(data?.result?.message_id)||String(data.result.chat?.id)!==chatId)throw Error('provider');
   const messageId=String(data.result.message_id);await ledger.confirm(key,messageId);return {ok:true,stage:'01692E',messageId,replayed:false};
  }catch{throw err('CRM_TG_UNCONFIRMED_01692E',502);}
+}
+
+// One provider request and one AP write per bounded batch, with the same mapping and stale-group checks as single tracking.
+export function trackingBatchInput01692E1(body){
+ if(!body||!Array.isArray(body.items)||!body.items.length||body.items.length>20||Object.keys(body).some(k=>k!=='items'))throw err('CRM_NP_BATCH_INVALID_01692E1');
+ const items=body.items.map(trackingInput01692E);if(new Set(items.map(x=>x.orderGroup)).size!==items.length)throw err('CRM_NP_BATCH_INVALID_01692E1');return items;
+}
+export async function trackNpBatch01692E1({input,readRaw,writeRaw,recheck,lookup=novaPoshtaTrackingBatch01692E1,apply=false,clientId,key}){
+ const items=trackingBatchInput01692E1(input),first=await readRaw();const snapshots=items.map(x=>trackingSnapshot01692E(first,x));
+ const docs=new Map();for(let i=0;i<items.length;i++){const ttn=items[i].expectedTtn,phone=snapshots[i].phone;if(docs.has(ttn)&&docs.get(ttn).phone!==phone)throw err('CRM_NP_BATCH_AMBIGUOUS_01692E1',409);docs.set(ttn,{ttn,phone});}
+ await recheck();assertNovaPoshtaRateLimit01542('crm-track:'+clientId);
+ const data=await lookup([...docs.values()],{key});if(!Array.isArray(data))throw err('CRM_NP_TRACK_RESPONSE_INVALID_01692E',502);
+ const byNumber=new Map();for(const row of data){const n=s(row?.Number);if(!docs.has(n)||byNumber.has(n))throw err('CRM_NP_TRACK_RESPONSE_INVALID_01692E',502);byNumber.set(n,row);}
+ const second=await readRaw();const changes=[],results=[];for(let i=0;i<items.length;i++){const x=items[i],snapshot=trackingSnapshot01692E(second,x);if(JSON.stringify(snapshot)!==JSON.stringify(snapshots[i]))throw err('CRM_NP_TRACK_CONFLICT_01692E',409);
+  const d=byNumber.get(x.expectedTtn);if(!d){results.push({orderGroup:x.orderGroup,code:null,written:false});continue;}
+  const result=trackingResult01692E(d,x.expectedTtn,x.expectedStatus),written=!!(apply&&result.status&&result.status!==x.expectedStatus);if(written)changes.push({range:`'Замовлення'!AP${snapshot.n}`,values:[[result.status]]});results.push({orderGroup:x.orderGroup,...result,written});}
+ await recheck();if(changes.length)await writeRaw(changes);return {ok:true,stage:'01692E1',results};
 }

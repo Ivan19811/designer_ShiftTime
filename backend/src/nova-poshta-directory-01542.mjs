@@ -64,3 +64,9 @@ export async function novaPoshtaTracking01692E(ttn,phone='',options={}){
  const data=await request('TrackingDocument','getStatusDocuments',{Documents:[{DocumentNumber:ttn,Phone:phone}]},options);
  if(data.length!==1)throw fail('CRM_NP_TRACK_RESPONSE_INVALID_01692E',502);return data[0];
 }
+
+// Bounded batch, same read-only carrier transport and method as single tracking.
+export async function novaPoshtaTrackingBatch01692E1(documents,options={}){
+ if(!Array.isArray(documents)||!documents.length||documents.length>20||documents.some(d=>!/^\d{14}$/.test(d.ttn)||d.phone&&!/^380\d{9}$/.test(d.phone)))throw fail('CRM_NP_BATCH_INVALID_01692E1');
+ return request('TrackingDocument','getStatusDocuments',{Documents:documents.map(d=>({DocumentNumber:d.ttn,Phone:d.phone}))},options);
+}

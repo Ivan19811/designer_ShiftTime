@@ -799,3 +799,6 @@
 #ukr-post-status-modal [data-ukr-save]{border-color:#0ea5e980;background:#0284c7;color:#fff;font-weight:600;}
 #ukr-post-status-modal button:disabled{opacity:.55;cursor:default;}
 #ordersWidget .ow-badge[role=button]{cursor:pointer;}
+
+/* Archive is a separate view of the existing order table. */
+#ordersWidget .ao-archive-switch{display:inline-flex;align-items:center;min-height:34px;white-space:nowrap;padding:0 10px;border:1px solid #71717a;border-radius:5px;background:transparent;color:#fff;font-size:12px;cursor:pointer;}

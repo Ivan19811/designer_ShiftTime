@@ -1,10 +1,12 @@
 // 01692 preview: the original product picker is mounted with a protected catalog.
-// No external requests or persistent browser storage. One state instance per form.
-export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraft=()=>false}={}) {
- const draft = new Map();
+// No external requests. Draft persistence is owned by the authenticated form.
+export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraft=()=>false,onChange=()=>{},canClear=()=>true,initial=null}={}) {
+ const draft = new Map(initial?.entries||[]);
  const draftStorage={getItem:k=>draft.get(k)??null,setItem:(k,v)=>draft.set(k,String(v)),removeItem:k=>draft.delete(k)};
  const P={get:(r,h)=>r[data.colIdx.map[String(h).toLowerCase()]]};
- let order=[],opisBound=false;
+ let order=structuredClone(initial?.order||[]),opisBound=false;
+ let initialized=false;
+ const changed=()=>{if(initialized)onChange();};
 // One size contract for all newly added order lines. Sheets may return
 // formatted values such as "40 см" even when the raw size is numeric.
 function orderSizeValue(size, unit) {
@@ -48,6 +50,7 @@ function writeOrderNote(value) {
     else draftStorage.removeItem(ORDER_NOTE_LS_KEY);
   } catch (_) {}
   refreshOrderNoteButton(note);
+  changed();
   return note;
 }
 
@@ -83,7 +86,7 @@ function initOrderNoteEditor() {
   };
 
   const open = () => {
-    input.value = readOrderNote();
+    input.value = draftStorage.getItem('noteEditorPending')??readOrderNote();
     modal.hidden = false;
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('order-note-modal-open');
@@ -99,13 +102,15 @@ function initOrderNoteEditor() {
   });
 
   saveBtn.addEventListener('click', () => {
-    writeOrderNote(input.value);
+    draftStorage.removeItem('noteEditorPending');writeOrderNote(input.value);
     close();
   });
 
-  cancelBtn?.addEventListener('click', close);
-  closeBtn?.addEventListener('click', close);
-  modal.querySelector('[data-order-note-close]')?.addEventListener('click', close);
+  const cancel=()=>{draftStorage.removeItem('noteEditorPending');changed();close();};
+  cancelBtn?.addEventListener('click', cancel);
+  closeBtn?.addEventListener('click', cancel);
+  modal.querySelector('[data-order-note-close]')?.addEventListener('click', cancel);
+  input.addEventListener('input',()=>{draftStorage.setItem('noteEditorPending',input.value);changed();});
 
   input.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -114,7 +119,7 @@ function initOrderNoteEditor() {
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      close();
+      cancel();
     }
   });
 }
@@ -505,6 +510,7 @@ function attachOrderRowDrag(row, index, handle) {
     extraCell.classList.add("center-column");
     const descId=String(item.extra||'').match(/id="(Опис \d+)"/)?.[1];
     if(descId){const b=document.createElement('button');b.type='button';b.className='category-button';b.id=descId;b.textContent='ОПИС';extraCell.append(b);} // 🟢 Вставляємо HTML-кнопку
+    if(!descId&&item.originalDescription){extraCell.textContent=item.originalDescription;extraCell.title=item.originalDescription;}
     const opisButton = extraCell.querySelector('button[id^="Опис"]');
     if (opisButton) opisButton.dataset.orderIndex = String(index);
 
@@ -559,6 +565,7 @@ function attachOrderRowDrag(row, index, handle) {
   const total = Math.round(order.reduce((sum, item) => sum + item.price, 0)*100)/100;
   totalEl.textContent = `Загальна вартість: ${total} грн`;
   syncDescriptionOrderIndexes();
+  changed();
 
 //----------------------------------------------------------------------------------
   // ⬇️ ЦЕ ВСТАВ В КІНЦІ ФУНКЦІЇ updateOrderView() ПЕРЕД ЇЇ ЗАКРИТТЯМ
@@ -1120,7 +1127,7 @@ function showExtraOptions(subcategory, size, allData, category) {
 
       input.id = field.key + "Input"; // залишаю як у тебе
       input.value = inputData[field.key] || "";
-      input.oninput = () => { inputData[field.key] = input.value; };
+      input.oninput = () => { inputData[field.key] = input.value;const id=inputWrapper.dataset.descriptionId;const item=order.find(x=>String(x.extra||'').includes(`id="${id}"`));if(item){item.details={...inputData};draftStorage.setItem(id,JSON.stringify(inputData));changed();} };
 
       inputWrapper.appendChild(label);
       inputWrapper.appendChild(input);
@@ -1147,6 +1154,7 @@ function showExtraOptions(subcategory, size, allData, category) {
       }, getByHeader(row,'Найменування'));
 
 
+      draftStorage.setItem(newDescId,JSON.stringify(inputData));
       const orderIndex = order.length - 1;
       inputWrapper.dataset.index = orderIndex;
 
@@ -1317,6 +1325,7 @@ function reattachOpisHandlers() {
           const cur = JSON.parse(draftStorage.getItem(descriptionId) || '{}');
           cur[f.key] = input.value;
           draftStorage.setItem(descriptionId, JSON.stringify(cur));
+          const item=order.find(x=>String(x.extra||'').includes(`id="${descriptionId}"`));if(item)item.details={...cur};changed();
         };
 
         wrapper.appendChild(lab);
@@ -1400,6 +1409,7 @@ function parsePrice(v) {
 
 
  root.querySelector('#clear-all-btn').onclick=()=>{
+  if(!canClear())return;
   if((order.length||readOrderNote()||hasExtraDraft())&&!confirm('Очистити чернетку замовлення?'))return;
   order.length=0;draft.clear();draftStorage.setItem('descriptionCounter','1');refreshOrderNoteButton('');
   for(const id of ['active-category-wrapper','active-subcategory-wrapper','active-size-subcategory-wrapper','subcategoryContainer','sizeContainer','accessoryContainer','extraContainer']) document.getElementById(id).replaceChildren();
@@ -1408,7 +1418,7 @@ function parsePrice(v) {
   for(const id of ['discountInput','prepaymentInput','olxInput','promInput','deliveryInput']) document.getElementById(id).value='';
   updateOrderView();onClear();
  };
- draftStorage.setItem('descriptionCounter','1');initOrderNoteEditor();reattachOpisHandlers();updateOrderView();
+ if(!draftStorage.getItem('descriptionCounter'))draftStorage.setItem('descriptionCounter','1');initOrderNoteEditor();reattachOpisHandlers();updateOrderView();initialized=true;
  signal.addEventListener('abort',()=>{cleanupOrderDragState();draft.clear();order.length=0;},{once:true});
- return {snapshot:()=>structuredClone(order),note:readOrderNote};
+ return {snapshot:()=>structuredClone(order),note:readOrderNote,draftState:()=>({order:structuredClone(order),entries:[...draft]})};
 }
