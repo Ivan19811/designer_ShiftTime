@@ -36,21 +36,46 @@ export function archiveSnapshot01692D2(source,group,archived=false){
 const range=(sheetId,start,count,endColumnIndex)=>({sheetId,startRowIndex:start,endRowIndex:start+count,startColumnIndex:0,endColumnIndex});
 const cells=rows=>rows.map(r=>({values:r.map(v=>!has(v)?{}:{userEnteredValue:typeof v==='number'?{numberValue:v}:typeof v==='boolean'?{boolValue:v}:{stringValue:String(v)}})}));
 const write=(sheetId,rowIndex,columnIndex,rows)=>({updateCells:{start:{sheetId,rowIndex,columnIndex},rows:cells(rows),fields:'userEnteredValue'}});
-export function planArchive01692D2({input,main,archive,identity,now=new Date()}){
+// Single and bulk moves use the same planner. All groups are checked before any write.
+export function validateArchiveBatch01692E2(input,{check=false}={}){
+ const validGroup=g=>typeof g==='string'&&/^\d{1,15}$/.test(g);
+ if(!input||typeof input!=='object'||Array.isArray(input)||!['archive','restore'].includes(input.action))throw fail('INPUT',400);
+ if(check){if(Object.keys(input).length!==2||!Array.isArray(input.groups)||input.groups.length<1||input.groups.length>100||!input.groups.every(validGroup)||new Set(input.groups).size!==input.groups.length)throw fail('INPUT',400);return {action:input.action,groups:input.groups};}
+ if(Object.keys(input).length!==3||!Array.isArray(input.items)||input.items.length<1||input.items.length>100)throw fail('INPUT',400);
+ const items=input.items.map(i=>{if(!i||Object.keys(i).length!==2)throw fail('INPUT',400);const v=validateArchive01692D2({action:input.action,orderGroup:i.orderGroup,revision:i.revision,requestId:input.requestId});return {orderGroup:v.orderGroup,revision:v.revision};});
+ if(new Set(items.map(i=>i.orderGroup)).size!==items.length)throw fail('INPUT',400);
+ return {action:input.action,items,requestId:input.requestId.toLowerCase()};
+}
+function checkedSnapshot(main,archive,action,group){
+ const restoring=action==='restore',from=restoring?archive:main,to=restoring?main:archive;
+ const snap=archiveSnapshot01692D2(from,group,restoring);
+ if(to.formatted.slice(2).some(r=>s(r[48])===group||s(r[0])===group))throw fail('DUPLICATE');
+ return snap;
+}
+export function checkArchiveBatch01692E2({main,archive,input}){
+ archiveSchema01692D2(main,archive);
+ return input.groups.map(orderGroup=>{try{const snap=checkedSnapshot(main,archive,input.action,orderGroup);return {orderGroup,revision:snap.revision,count:snap.count};}catch(e){if(!/^CRM_ARCHIVE_(NOT_FOUND|LOCKED|AMBIGUOUS|DUPLICATE)_01692D2$/.test(e.message))throw e;return {orderGroup,error:e.message};}});
+}
+export function planArchiveBatch01692E2({input,main,archive,identity,now=new Date()}){
  const {initialize,blank}=archiveSchema01692D2(main,archive),restoring=input.action==='restore',from=restoring?archive:main,to=restoring?main:archive;
- const snap=archiveSnapshot01692D2(from,input.orderGroup,restoring);
- if(snap.revision!==input.revision)throw fail('CONFLICT');
- if(to.formatted.slice(2).some(r=>s(r[48])===input.orderGroup||s(r[0])===input.orderGroup))throw fail('DUPLICATE');
- const end=Math.max(2,to.raw.length,to.formatted.length,to.formulas.length),requests=[];
+ const snaps=input.items.map(i=>{const snap=checkedSnapshot(main,archive,input.action,i.orderGroup);if(snap.revision!==i.revision)throw fail('CONFLICT');return {...snap,group:i.orderGroup};});
+ const count=snaps.reduce((n,x)=>n+x.count,0),end=Math.max(2,to.raw.length,to.formatted.length,to.formulas.length),requests=[];
  if(!restoring&&to.columnCount<54)requests.push({appendDimension:{sheetId:to.sheetId,dimension:'COLUMNS',length:54-to.columnCount}});
  if(!restoring&&blank)requests.push({copyPaste:{source:range(main.sheetId,0,2,49),destination:range(archive.sheetId,0,2,49),pasteType:'PASTE_NORMAL',pasteOrientation:'NORMAL'}});
  if(!restoring&&initialize)requests.push(write(to.sheetId,1,49,[ARCHIVE_HEADERS]));
- if(end+snap.count>to.rowCount)requests.push({appendDimension:{sheetId:to.sheetId,dimension:'ROWS',length:end+snap.count-to.rowCount}});
- // Copy visual formatting only. Explicit typed values preserve leading-zero phones and literal text.
- requests.push({copyPaste:{source:range(from.sheetId,snap.start,snap.count,49),destination:range(to.sheetId,end,snap.count,49),pasteType:'PASTE_FORMAT',pasteOrientation:'NORMAL'}});
- const stamp=now.toISOString();const rows=snap.values.map(r=>Array.from({length:49},(_,i)=>r[i]??''));
- if(!restoring)for(const r of rows)r.push(stamp,input.orderGroup,'CRM:'+identity.userId,input.requestId,'Moved from Замовлення');
- requests.push(write(to.sheetId,end,0,rows));
- requests.push({deleteDimension:{range:{sheetId:from.sheetId,dimension:'ROWS',startIndex:snap.start,endIndex:snap.start+snap.count}}});
- return {requests,group:input.orderGroup,count:snap.count};
+ if(end+count>to.rowCount)requests.push({appendDimension:{sheetId:to.sheetId,dimension:'ROWS',length:end+count-to.rowCount}});
+ let dest=end;const stamp=now.toISOString();
+ for(const snap of snaps){
+  requests.push({copyPaste:{source:range(from.sheetId,snap.start,snap.count,49),destination:range(to.sheetId,dest,snap.count,49),pasteType:'PASTE_FORMAT',pasteOrientation:'NORMAL'}});
+  const rows=snap.values.map(r=>Array.from({length:49},(_,i)=>r[i]??''));
+  if(!restoring)for(const r of rows)r.push(stamp,snap.group,'CRM:'+identity.userId,input.requestId,'Moved from Замовлення');
+  requests.push(write(to.sheetId,dest,0,rows));dest+=snap.count;
+ }
+ // Delete bottom-up so deleting one group cannot shift another group's row indices.
+ for(const snap of [...snaps].sort((a,b)=>b.start-a.start))requests.push({deleteDimension:{range:{sheetId:from.sheetId,dimension:'ROWS',startIndex:snap.start,endIndex:snap.start+snap.count}}});
+ return {requests,groups:snaps.map(x=>x.group),count};
+}
+export function planArchive01692D2({input,...rest}){
+ const plan=planArchiveBatch01692E2({...rest,input:{action:input.action,requestId:input.requestId,items:[{orderGroup:input.orderGroup,revision:input.revision}]}});
+ return {...plan,group:input.orderGroup};
 }

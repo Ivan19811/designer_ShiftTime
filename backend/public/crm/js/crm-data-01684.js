@@ -6,12 +6,12 @@ export async function readOrders01684(signal){
  if(!token||!scope?.storeId)throw new Error('CRM_AUTH_REQUIRED_01684');
  const res=await fetch(ssoApiBase01581()+'/crm-data/orders',{headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId},cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(35000)])});
  const data=await res.json().catch(()=>({}));
- logCrm01587('crm.orders.response',{route:'/crm-data/orders',httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error),requestId:data.requestId});
+ logCrm01587('crm.orders.response',{route:'/crm-data/orders',httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error),upstreamStatus:data.upstreamStatus,upstreamReason:data.upstreamReason,requestId:data.requestId});
  if(!res.ok)throw new Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
  if(data.stage!=='01684'||data.readOnly!==true||!Array.isArray(data.rows))throw new Error('CRM_DATA_INVALID_01684');
  return data.rows;
 }
-const messages={CRM_SOURCE_COLLISION_01685:'Однакові ID тестової та робочої таблиць. Читання заблоковано.',CRM_TEST_DATA_DISABLED_01684:'Власник ще не ввімкнув тестове джерело даних.',CRM_SHEETS_NOT_CONFIGURED_01684:'На Render ще не налаштовано тестову Google таблицю.',CRM_SHEETS_CREDENTIALS_INVALID_01684:'Перевірте ключ сервісного облікового запису на Render.',CRM_SHEETS_UPSTREAM_FAILED_01684:'Не вдалося прочитати Google Sheets. Перевірте доступ сервісного акаунта та Sheets API.',CRM_ORDERS_READ_DENIED_01684:'Доступ до замовлень відкликано.'};
+const messages={CRM_SOURCE_COLLISION_01685:'Однакові ID тестової та робочої таблиць. Читання заблоковано.',CRM_TEST_DATA_DISABLED_01684:'Власник ще не ввімкнув тестове джерело даних.',CRM_SHEETS_NOT_CONFIGURED_01684:'На Render ще не налаштовано тестову Google таблицю.',CRM_SHEETS_CREDENTIALS_INVALID_01684:'Перевірте ключ сервісного облікового запису на Render.',CRM_SHEETS_QUOTA_01692E2:'Перевищено тимчасовий ліміт Google Sheets. Зачекайте хвилину та оновіть список.',CRM_SHEETS_UPSTREAM_FAILED_01684:'Не вдалося прочитати Google Sheets. Перевірте доступ сервісного акаунта та Sheets API.',CRM_ORDERS_READ_DENIED_01684:'Доступ до замовлень відкликано.'};
 export function dataError01684(e){return (messages[e?.message]||'Не вдалося завантажити дані.')+' ['+(e?.message||'UNKNOWN')+']';}
 
 // Original TTN prompt uses this authenticated server operation only.
@@ -35,16 +35,19 @@ export async function writeUkrStatus01692(input){
 }
 
 // Archive uses the same authorized API and a revision from the current source group.
-async function archiveRequest01692D2(path,{method='GET',body,signal}={}){
+async function archiveRequest01692D2(path,{method='GET',body,signal,stage='01692D2'}={}){
  const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
  const timeout=AbortSignal.timeout(90000);const res=await fetch(ssoApiBase01581()+'/crm-data/'+path,{method,headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
- const data=await res.json().catch(()=>({}));logCrm01587('crm.archive.response',{route:'/crm-data/order-archive',httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.archive.response',{route:'/crm-data/'+path.split('?')[0],method,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error),upstreamStatus:data.upstreamStatus,upstreamReason:data.upstreamReason,requestId:data.requestId});
  if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
- if(data.stage!=='01692D2')throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return data;
+ if(data.stage!==stage)throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return data;
 }
 export async function readArchive01692D2(signal){const d=await archiveRequest01692D2('archived-orders',{signal});if(!Array.isArray(d.rows))throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d.rows;}
 export async function checkArchive01692D2(action,orderGroup,signal){const d=await archiveRequest01692D2('order-archive-check?'+new URLSearchParams({action,orderGroup}),{signal});if(d.orderGroup!==orderGroup||! /^[a-f0-9]{64}$/.test(d.revision)||!Number.isInteger(d.count)||d.count<1)throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d;}
 export async function moveArchive01692D2(body){const d=await archiveRequest01692D2('order-archive',{method:'POST',body});if(d.ok!==true||d.orderGroup!==body.orderGroup)throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d;}
+
+export async function checkArchiveBatch01692E2(action,groups,signal){const d=await archiveRequest01692D2('order-archive-batch-check',{method:'POST',body:{action,groups},signal,stage:'01692E2'});if(!Array.isArray(d.items)||d.items.length!==groups.length||d.items.some((x,i)=>x.orderGroup!==groups[i]||(!x.error&&(!/^[a-f0-9]{64}$/.test(x.revision)||!Number.isInteger(x.count)||x.count<1))))throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d.items;}
+export async function moveArchiveBatch01692E2(body){const d=await archiveRequest01692D2('order-archive-batch',{method:'POST',body,stage:'01692E2'});if(d.ok!==true||JSON.stringify(d.groups)!==JSON.stringify(body.items.map(i=>i.orderGroup)))throw Error('CRM_ARCHIVE_RESPONSE_INVALID_01692D2');return d;}
 
 async function deliveryRequest01692E(path,body,signal,stage='01692E'){
  const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');

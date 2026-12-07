@@ -802,3 +802,15 @@
 
 /* Archive is a separate view of the existing order table. */
 #ordersWidget .ao-archive-switch{display:inline-flex;align-items:center;min-height:34px;white-space:nowrap;padding:0 10px;border:1px solid #71717a;border-radius:5px;background:transparent;color:#fff;font-size:12px;cursor:pointer;}
+
+/* 01692E2: group selection is an independent grid column, not a replacement for row expansion. */
+#ordersWidget .ao-bulk-tool{position:relative;display:inline-flex;align-items:stretch;flex-shrink:0;border:1px solid #71717a;border-radius:5px;height:34px;box-sizing:border-box;color:#fff;}
+#ordersWidget .ao-bulk-toggle{width:32px;display:grid;place-items:center;cursor:pointer;margin:0;}
+#ordersWidget .ao-bulk-tool input,#ordersWidget .ao-bulk-cell input{width:15px;height:15px;accent-color:#16a34a;cursor:pointer;margin:0;}
+#ordersWidget .ao-bulk-arrow{border:0;border-left:1px solid #71717a;color:inherit;background:transparent;width:22px;padding:0;font-size:13px;cursor:pointer;}
+#ordersWidget .ao-bulk-panel{position:absolute;top:calc(100% + 5px);left:0;z-index:200;width:205px;background:#1b1c20;border:1px solid #71717a;border-radius:6px;padding:8px;color:#eee;box-shadow:0 5px 15px #0008;}
+#ordersWidget .ao-bulk-tool [hidden]{display:none!important;}
+#ordersWidget .ao-bulk-count{font-size:12px;padding:4px;}
+#ordersWidget .ao-bulk-action{display:block;width:100%;text-align:left;background:#27272a;color:#f5f5f5;border:1px solid #52525b;border-radius:4px;padding:7px 9px;font-size:13px;}
+#ordersWidget .ao-bulk-action:disabled,#ordersWidget .ao-bulk-arrow:disabled{opacity:.45;cursor:not-allowed;}
+#ordersWidget .ao-bulk-cell{display:flex;align-items:center;justify-content:center;min-width:0;}
