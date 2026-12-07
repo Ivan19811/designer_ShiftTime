@@ -123,7 +123,7 @@ function openUkrStatus01692(root,g,save){
  root.append(modal);modal.querySelector('input:checked')?.focus();
 }
 
-export function initAllOrders(root,rows,{writeTtn=null,writeUkrStatus=null,reload=()=>{},isCurrent=()=>true,state=null,openOrder=null,archived=false,toggleArchive=null,checkArchive=null,moveArchive=null,checkArchiveBatch=null,moveArchiveBatch=null,trackNp=null,trackNpBatch=null,openMessage=null}={}){
+export function initAllOrders(root,rows,{writeTtn=null,writeUkrStatus=null,reload=()=>{},isCurrent=()=>true,state=null,openOrder=null,archived=false,toggleArchive=null,checkArchive=null,moveArchive=null,checkArchiveBatch=null,moveArchiveBatch=null,trackNp=null,trackNpBatch=null,openMessage=null,signal=null,archiveLog=()=>{}}={}){
  let writing=false,selectMode=false;const selected=new Set();let filteredGroups=[];let selectionMode,selectionArrow,selectionPanel,selectionCount,selectAll,selectionAction;
  // Existing send-column buttons; a single handler per action, no DOM observer.
  function activeAction(label,title,action){const b=el('span','ao-disabled ao-edit-enabled',label);b.setAttribute('role','button');b.tabIndex=0;b.title=title;b.style.opacity='1';const run=e=>{e.preventDefault();e.stopPropagation();if(!writing&&isCurrent())void action();};b.onclick=run;b.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')run(e);};return b;}
@@ -135,26 +135,48 @@ export function initAllOrders(root,rows,{writeTtn=null,writeUkrStatus=null,reloa
  }
 
  function archiveError(code){return ({CRM_ARCHIVE_LOCKED_01692D2:'Замовлення захищено: відправлення, розрахунок або нестандартні дані.',CRM_ARCHIVE_DUPLICATE_01692D2:'Цей ID/AW вже є у списку призначення. Перевірте обидва аркуші. Дані не перезаписано.',CRM_ARCHIVE_AMBIGUOUS_01692D2:'Група AW неоднозначна. Перевірте рядки в таблиці.',CRM_ARCHIVE_NOT_FOUND_01692D2:'Замовлення більше не знайдено. Оновіть список.',CRM_ARCHIVE_CONFLICT_01692D2:'Дані змінилися після вибору. Оновіть список.',CRM_SHEETS_QUOTA_01692E2:'Google Sheets тимчасово обмежив кількість запитів. Зачекайте хвилину та оновіть список.'})[code]||'Не вдалося виконати операцію. ['+code+']';}
+ // One visible CRM dialog for both single and bulk moves. No native confirm/alert.
+ function archiveDialog(){
+  const d=el('dialog','ao-archive-dialog'),title=el('h3','ao-archive-title'),message=el('div','ao-archive-message'),actions=el('div','ao-archive-actions');
+  d.setAttribute('aria-label','Архівування замовлень');message.setAttribute('role','status');message.setAttribute('aria-live','polite');d.append(title,message,actions);widget.append(d);
+  let settle=null,canDismiss=false;const finish=value=>{const resolve=settle;settle=null;resolve?.(value);};
+  const dispose=()=>{finish(false);if(d.open)d.close();d.remove();signal?.removeEventListener('abort',dispose);};
+  d.addEventListener('cancel',e=>{e.preventDefault();if(canDismiss)finish(false);});
+  signal?.addEventListener('abort',dispose,{once:true});
+  d.showModal();
+  function display(heading,body){title.textContent=heading;message.textContent=body;actions.replaceChildren();canDismiss=false;}
+  function choice(heading,body,positive,negative){if(signal?.aborted||!d.isConnected)return Promise.resolve(false);display(heading,body);canDismiss=true;return new Promise(resolve=>{settle=resolve;const yes=btn(positive,()=>finish(true));yes.className='ao-archive-primary';if(negative){const no=btn(negative,()=>finish(false));actions.append(no,yes);no.focus();}else{actions.append(yes);yes.focus();}});}
+  return {display,choice,dispose};
+ }
  async function moveOrder(g){return moveGroups([clean(g.head.orderGroup)],false);}
  async function moveGroups(ids,bulk){
   if(writing||!isCurrent()||!ids.length||ids.some(id=>!/^\d{1,15}$/.test(id)))return;
   if(bulk&&(!checkArchiveBatch||!moveArchiveBatch)||!bulk&&(!checkArchive||!moveArchive))return;
-  if(ids.length>100){alert('За одну операцію можна вибрати до 100 замовлень.');return;}
-  writing=true;syncSelection();const action=archived?'restore':'archive',verb=archived?'Відновити':'Перенести до архіву';
-  try{const checks=bulk?await checkArchiveBatch(action,ids):[await checkArchive(action,ids[0])];if(!isCurrent())return;
-   const blocked=checks.filter(x=>x.error);if(blocked.length){alert('Групову операцію не виконано. Жодне замовлення не переміщено.\n'+blocked.map(x=>'№'+x.orderGroup+': '+archiveError(x.error)).join('\n'));return;}
-   if(!confirm(bulk?(archived?'Відновити ':'Видалити (перенести до архіву) ')+ids.length+' замовлень?':' '+verb+' замовлення №'+ids[0]+' (рядків: '+checks[0].count+')?'))return;
+  writing=true;syncSelection();const action=archived?'restore':'archive',verb=archived?'Відновити':'Видалити (перенести до архіву)',heading=archived?'Відновлення замовлень':'Видалення замовлень';
+  let dialog;const record=(status,reason='none',blockedCount=0)=>archiveLog({status,reason,selectedCount:ids.length,blockedCount,stage:action});
+  try{
+   dialog=archiveDialog();
+   const report=async(status,message,reason='none',blockedCount=0)=>{record(status,reason,blockedCount);if(isCurrent())await dialog.choice(heading,message,'Закрити');};
+   if(ids.length>100){await report('blocked','За одну операцію можна вибрати до 100 замовлень.','CRM_ARCHIVE_INPUT_01692D2');return;}
+   record('checking');dialog.display(heading,'Перевіряємо вибрані замовлення: '+ids.length+'…');
+   const checks=bulk?await checkArchiveBatch(action,ids):[await checkArchive(action,ids[0])];if(!isCurrent()){record('view-closed');return;}
+   const blocked=checks.filter(x=>x.error);if(blocked.length){await report('blocked','Групову операцію не виконано. Жодне замовлення не переміщено.\n'+blocked.map(x=>'№'+x.orderGroup+': '+archiveError(x.error)).join('\n'),blocked[0].error,blocked.length);return;}
+   record('awaiting-confirmation');const accepted=await dialog.choice(heading,bulk?verb+' '+ids.length+' замовлень?':verb+' замовлення №'+ids[0]+' (рядків: '+checks[0].count+')?',archived?'Відновити':'Видалити','Скасувати');
+   if(!accepted||!isCurrent()){record('cancelled');return;}
+   record('confirmed');dialog.display(heading,'Виконуємо операцію. Не закривайте сторінку…');
    let result,error;const requestId=crypto.randomUUID();try{result=bulk?await moveArchiveBatch({action,items:checks.map(({orderGroup,revision})=>({orderGroup,revision})),requestId}):await moveArchive({action,orderGroup:ids[0],revision:checks[0].revision,requestId});}catch(e){error=e;}
-   if(!isCurrent())return;
-   if(result?.ok){ // Remove only server-confirmed groups locally; no second Sheets read required.
-    const top=body.scrollTop,left=body.scrollLeft;const moved=new Set(ids);groups=groups.filter(g=>!moved.has(clean(g.head.orderGroup)));for(const id of ids)selected.delete(id);draw();body.scrollTop=top;body.scrollLeft=left;return;
+   if(!isCurrent()){record('view-closed');return;}
+   if(result?.ok){
+    const top=body.scrollTop,left=body.scrollLeft;const moved=new Set(ids);groups=groups.filter(g=>!moved.has(clean(g.head.orderGroup)));for(const id of ids)selected.delete(id);draw();body.scrollTop=top;body.scrollLeft=left;
+    await report('completed',(archived?'Відновлено замовлень: ':'Перенесено до архіву замовлень: ')+ids.length+'.');return;
    }
-   if(error?.message==='CRM_SHEETS_QUOTA_01692E2'){alert(archiveError(error.message));return;}
-   let fresh;try{fresh=await reload();}catch{}if(!isCurrent())return;
+   if(error?.message==='CRM_SHEETS_QUOTA_01692E2'){await report('failed',archiveError(error.message),error.message);return;}
+   dialog.display(heading,'Перевіряємо результат запису…');
+   let fresh;try{fresh=await reload();}catch{}if(!isCurrent()){record('view-closed');return;}
    const stillPresent=Array.isArray(fresh)?groupOrders(fresh).filter(x=>ids.includes(clean(x.head.orderGroup))).length:null;
-   if(stillPresent===0)alert('Вибрані замовлення вже відсутні у вихідному списку. Перевірте список призначення перед повторною дією.');
-   else alert(archiveError(error?.message||'CRM_ARCHIVE_RESPONSE_INVALID_01692D2')+' Перевірте обидва списки перед повторною спробою.');
-  }catch(e){if(isCurrent())alert(archiveError(e.message));}finally{writing=false;syncSelection();}
+   const code=error?.message||'CRM_ARCHIVE_RESPONSE_INVALID_01692D2';
+   await report('unconfirmed',stillPresent===0?'Вибрані замовлення вже відсутні у вихідному списку. Перевірте список призначення перед повторною дією.':archiveError(code)+' Перевірте обидва списки перед повторною спробою.',code);
+  }catch(e){record('failed',e.message);if(isCurrent()&&dialog)await dialog.choice(heading,archiveError(e.message),'Закрити');}finally{dialog?.dispose();writing=false;syncSelection();}
  }
 
  function ukrStatus(g){const badge=statusBadge(g.head);if(writeUkrStatus&&/^\d{1,20}$/.test(clean(g.head.orderGroup))&&/^\d{12}$/.test(clean(g.head.ttn).replace(/\s+/g,''))){badge.setAttribute('role','button');badge.tabIndex=0;badge.title='Змінити статус Укрпошти';const open=e=>{e.stopPropagation();e.preventDefault();if(!writing)openUkrStatus01692(root,g,saveStatus);};badge.onclick=open;badge.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')open(e);};}return badge;}

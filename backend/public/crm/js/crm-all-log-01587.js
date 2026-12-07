@@ -3,7 +3,7 @@
 import {t01581 as t} from './i18n/uk-01581.js';
 const STORAGE='st_crm_all_log_01587';
 const MAX=180;
-const ALLOWED=new Set(['stage','status','source','reason','httpStatus','method','route','hasTransaction','hasCode','hasError','hasToken','authenticated','attempt','elapsedMs','client','requestId','upstreamStatus','upstreamReason']);
+const ALLOWED=new Set(['stage','status','source','reason','httpStatus','method','route','hasTransaction','hasCode','hasError','hasToken','authenticated','attempt','elapsedMs','client','requestId','upstreamStatus','upstreamReason','selectedCount','blockedCount']);
 let rows=[];
 try{
  const prior=JSON.parse(sessionStorage.getItem(STORAGE)||'[]');
