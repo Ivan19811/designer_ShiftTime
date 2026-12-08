@@ -18,7 +18,7 @@ test('batch archive: all groups preflight, one atomic move, offsets and bottom-u
  const p=planArchiveBatch01692E2({main,archive,input:body,identity});assert.equal(p.count,3);assert.deepEqual(p.groups,['1675','1676']);
  assert.deepEqual(p.requests.filter(x=>x.copyPaste).map(x=>x.copyPaste.destination.startRowIndex),[2,4]);
  assert.deepEqual(p.requests.filter(x=>x.deleteDimension).map(x=>x.deleteDimension.range.startIndex),[4,2]);
- const duplicate=sheet(1,[[],header,neighbor]);assert.equal(checkArchiveBatch01692E2({main,archive:duplicate,input})[1].error,'CRM_ARCHIVE_DUPLICATE_01692D2');assert.throws(()=>planArchiveBatch01692E2({main,archive:duplicate,input:body,identity}),/DUPLICATE/);
+ const different=structuredClone(neighbor);different[21]='Інший товар';const duplicate=sheet(1,[[],header,different]);assert.equal(checkArchiveBatch01692E2({main,archive:duplicate,input})[1].error,'CRM_ARCHIVE_DUPLICATE_01692D2');assert.throws(()=>planArchiveBatch01692E2({main,archive:duplicate,input:body,identity}),/DUPLICATE/);
  assert.throws(()=>validateArchiveBatch01692E2({action:'archive',groups:['1675','1675']},{check:true}),/INPUT/);
  const stale={...body,items:[body.items[0],{...body.items[1],revision:'a'.repeat(64)}]};assert.throws(()=>planArchiveBatch01692E2({main,archive,input:stale,identity}),/CONFLICT/);
 });
@@ -52,4 +52,67 @@ test('Google rate limit on read is retried, terminal upstream status is preserve
  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});let reads=0;const env={CRM_TEST_SHEET_ID_01685:'test_sheet_1234567890123456',CRM_TEST_GOOGLE_SERVICE_ACCOUNT_JSON_01685:JSON.stringify({type:'service_account',client_email:'crm@test.iam.gserviceaccount.com',private_key:privateKey})};
  const r=makeSheetsReader01684({env,fetcher:async url=>{if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'mock'})};reads++;return reads===1?{ok:false,status:429,json:async()=>({error:{status:'RESOURCE_EXHAUSTED',message:'private data'}})}:{ok:true,json:async()=>({values:[head,tail]})};}});assert.equal((await r()).length,2);assert.equal(reads,2);
  const bad=makeSheetsReader01684({env,fetcher:async url=>url.includes('oauth2')?{ok:true,json:async()=>({access_token:'mock'})}:{ok:false,status:403,json:async()=>({error:{status:'PERMISSION_DENIED',message:'private data'}})}});await assert.rejects(()=>bad(),e=>e.upstreamStatus===403&&e.upstreamReason==='PERMISSION_DENIED'&&!e.message.includes('private data'));
+});
+
+
+test('exact duplicate is reconciled only after explicit confirmation: preserve archive values and metadata, no second copy',()=>{
+ const archived=sheet(1,[[],[...header,...ARCHIVE_HEADERS],...[head,tail].map(r=>[...r,'old date','1675','CRM:u','old id','old note'])],54);
+ const checked=checkArchiveBatch01692E2({main,archive:archived,input:{action:'archive',groups:['1675','1676']}});
+ assert.equal(checked[0].alreadyPresent,true);assert.equal(checked[0].count,2);assert.equal(checked[1].alreadyPresent,undefined);
+ const input={action:'archive',items:checked.map(({orderGroup,revision})=>({orderGroup,revision})),requestId:'12345678-1234-4123-8123-123456789abc'};
+ const p=planArchiveBatch01692E2({main,archive:archived,input,identity});assert.equal(p.count,3);
+ assert.equal(p.requests.filter(x=>x.copyPaste).length,1);assert.equal(p.requests.filter(x=>x.copyPaste)[0].copyPaste.source.startRowIndex,4);
+ assert.equal(p.requests.filter(x=>x.updateCells).length,1);assert.equal(p.requests.find(x=>x.updateCells).updateCells.start.rowIndex,4);
+ assert.deepEqual(p.requests.filter(x=>x.deleteDimension).map(x=>x.deleteDimension.range.startIndex),[4,2]);
+ const only=planArchiveBatch01692E2({main,archive:archived,input:{...input,items:[input.items[0]]},identity});assert.equal(only.requests.length,1);assert.equal(only.requests[0].deleteDimension.range.sheetId,0);
+ assert.equal(archived.raw[2][49],'old date');
+ const changed=structuredClone(archived);changed.raw[2][54]='unexpected';changed.formatted[2][54]='unexpected';assert.throws(()=>planArchiveBatch01692E2({main,archive:changed,input,identity}),/DUPLICATE/);
+ const changedMetadata=structuredClone(archived);changedMetadata.raw[2][53]='changed note';changedMetadata.formulas[2][53]='changed note';changedMetadata.formatted[2][53]='changed note';assert.throws(()=>planArchiveBatch01692E2({main,archive:changedMetadata,input,identity}),/CONFLICT/);
+ const changedData=structuredClone(archived);changedData.raw[2][27]=999;changedData.formulas[2][27]=999;changedData.formatted[2][27]='999';assert.equal(checkArchiveBatch01692E2({main,archive:changedData,input:{action:'archive',groups:['1675']}})[0].error,'CRM_ARCHIVE_DUPLICATE_01692D2');
+});
+test('duplicate with missing rows, ambiguous destination, or different typed values is never reconciled',()=>{
+ const variants=[sheet(1,[[],header,head]),sheet(1,[[],header,head,tail,head,tail]),sheet(1,[[],header,head,neighbor,tail])];
+ const altered=structuredClone(head);altered[27]='800';variants.push(sheet(1,[[],header,altered,tail]));
+ for(const archive of variants)assert.equal(checkArchiveBatch01692E2({main,archive,input:{action:'archive',groups:['1675']}})[0].error,'CRM_ARCHIVE_DUPLICATE_01692D2');
+});
+test('exact copy in active list allows restore without overwriting active rows; stale destination cannot be confirmed',()=>{
+ const archived=sheet(1,[[],[...header,...ARCHIVE_HEADERS],...[head,tail].map(r=>[...r,'date','1675','CRM:u','id','note'])],54);
+ const checked=checkArchiveBatch01692E2({main,archive:archived,input:{action:'restore',groups:['1675']}})[0];assert.equal(checked.alreadyPresent,true);
+ const p=planArchiveBatch01692E2({main,archive:archived,input:{action:'restore',items:[{orderGroup:checked.orderGroup,revision:checked.revision}],requestId:'12345678-1234-4123-8123-123456789abc'},identity});assert.equal(p.requests.length,1);assert.equal(p.requests[0].deleteDimension.range.sheetId,1);
+});
+
+// Apply the relevant atomic batch requests to a typed test grid, not just inspect the plan.
+function applyArchivePlan(main,archive,plan){
+ const grids=new Map([[main.sheetId,structuredClone(main)],[archive.sheetId,structuredClone(archive)]]);
+ for(const q of plan.requests){
+  if(q.appendDimension){const d=q.appendDimension,g=grids.get(d.sheetId);if(d.dimension==='COLUMNS')g.columnCount+=d.length;else g.rowCount+=d.length;}
+  if(q.updateCells){const d=q.updateCells,g=grids.get(d.start.sheetId);d.rows.forEach((r,i)=>{const ri=d.start.rowIndex+i;while(g.raw.length<=ri)g.raw.push([]);r.values.forEach((cell,j)=>{const v=cell.userEnteredValue;g.raw[ri][d.start.columnIndex+j]=v?(v.numberValue??v.boolValue??v.stringValue):'';});});}
+  if(q.deleteDimension){const d=q.deleteDimension.range;grids.get(d.sheetId).raw.splice(d.startIndex,d.endIndex-d.startIndex);}
+ }
+ for(const g of grids.values()){g.formulas=structuredClone(g.raw);g.formatted=g.raw.map(r=>Array.from(r,v=>String(v??'')));}
+ return [...grids.values()];
+}
+test('conflict resolution preserves BOTH versions with unique IDs; choice and stale dual revision enforced',()=>{
+ const old=structuredClone(head);old[21]='Стара сковорода';old[27]=700;old[35]=900;
+ const dest=sheet(1,[[],[...header,...ARCHIVE_HEADERS],...[old,tail].map(r=>[...r,'old date','1675','CRM:u','old request','old note'])],54);
+ const preflight=checkArchiveBatch01692E2({main,archive:dest,input:{action:'archive',groups:['1675']}})[0];assert.equal(preflight.error,'CRM_ARCHIVE_DUPLICATE_01692D2');assert.equal(preflight.conflict.active.items[0].price,'800');assert.equal(preflight.conflict.archived.items[0].price,'700');assert.equal(preflight.conflict.active.itemTotal,1000);assert.ok(preflight.conflict.columns.includes('AB'));assert.equal(preflight.conflict.active.purchase,undefined);
+ const id='12345678-1234-4123-8123-123456789abc';
+ for(const resolution of ['keep-archive','replace-archive','keep-both']){
+  const input=validateArchiveBatch01692E2({action:'archive',requestId:id,items:[{orderGroup:'1675',revision:preflight.revision,resolution}]});
+  const p=planArchiveBatch01692E2({input,main,archive:dest,identity});const [a,b]=applyArchivePlan(main,dest,p);
+  assert.equal(a.raw.length,3);assert.equal(a.raw[2][0],1676);assert.equal(b.raw.length,6);
+  const canonical=b.raw.filter(r=>String(r[48])==='1675'),secondary=b.raw.filter(r=>String(r[48])==='1677');assert.equal(canonical.length,2);assert.equal(secondary.length,2);
+  assert.equal(canonical[0][27],resolution==='replace-archive'?800:700);assert.equal(secondary[0][27],resolution==='replace-archive'?700:800);assert.equal(secondary[0][0],1677);assert.equal(secondary[1][0],'');assert.equal(secondary[0][50],'1677');assert.equal(secondary[0][8],head[8]);assert.match(secondary[0][53],new RegExp('^CRM_CONFLICT_'+(resolution==='keep-both'?'COPY':'HISTORY')+':1675;'));
+  if(resolution==='replace-archive')assert.match(secondary[0][53],/old note$/);else assert.deepEqual(canonical,dest.raw.slice(2));
+  const restore=checkArchiveBatch01692E2({main:a,archive:b,input:{action:'restore',groups:['1677']}})[0];assert.equal(restore.error,resolution==='keep-both'?undefined:'CRM_ARCHIVE_HISTORY_01692D2');
+  const changed=structuredClone(dest);changed.raw[2][27]=1;assert.throws(()=>planArchiveBatch01692E2({input,main,archive:changed,identity}),/CONFLICT/);
+ }
+ assert.throws(()=>planArchiveBatch01692E2({input:{action:'archive',requestId:id,items:[{orderGroup:'1675',revision:preflight.revision}]},main,archive:dest,identity}),/DUPLICATE/);
+ assert.throws(()=>validateArchiveBatch01692E2({action:'restore',requestId:id,items:[{orderGroup:'1675',revision:preflight.revision,resolution:'keep-both'}]}),/INPUT/);
+});
+test('multiple resolved conflicts reserve different IDs in a single write; ambiguous or dispatched records remain blocked',()=>{
+ const h=structuredClone(head),n=structuredClone(neighbor);h[27]=777;n[21]='Змінено';
+ const dest=sheet(1,[[],header,h,tail,n]);const checks=checkArchiveBatch01692E2({main,archive:dest,input:{action:'archive',groups:['1675','1676']}});const input=validateArchiveBatch01692E2({action:'archive',requestId:'12345678-1234-4123-8123-123456789abc',items:checks.map(c=>({orderGroup:c.orderGroup,revision:c.revision,resolution:'keep-both'}))});
+ const [a,b]=applyArchivePlan(main,dest,planArchiveBatch01692E2({main,archive:dest,input,identity}));assert.equal(a.raw.length,2);assert.deepEqual(b.raw.slice(5).filter(r=>r[0]).map(r=>r[0]),[1677,1678]);
+ const shipped=structuredClone(h);shipped[39]='20451234567890';const bad=sheet(1,[[],header,shipped,tail]);const c=checkArchiveBatch01692E2({main,archive:bad,input:{action:'archive',groups:['1675']}})[0];assert.equal(c.conflict,undefined);assert.equal(c.error,'CRM_ARCHIVE_DUPLICATE_01692D2');assert.throws(()=>planArchiveBatch01692E2({main,archive:bad,input:{...input,items:[input.items[0]]},identity}),/DUPLICATE/);
 });

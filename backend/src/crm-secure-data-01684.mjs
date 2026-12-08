@@ -1,5 +1,5 @@
 import {trackNp01692E,trackNpBatch01692E1,trackingBatchInput01692E1,telegramSettings01692E,telegramTemplates01692E,telegramSend01692E,telegramInput01692E,trackingInput01692E} from './crm-delivery-01692e.mjs';
-import {validateArchive01692D2,archiveIdentity01692D2,archiveSchema01692D2,archiveSnapshot01692D2,planArchive01692D2,validateArchiveBatch01692E2,checkArchiveBatch01692E2,planArchiveBatch01692E2} from './crm-order-archive-01692d2.mjs';
+import {archiveVersion01692E2C,validateArchive01692D2,archiveIdentity01692D2,archiveSchema01692D2,archiveSnapshot01692D2,planArchive01692D2,validateArchiveBatch01692E2,checkArchiveBatch01692E2,planArchiveBatch01692E2} from './crm-order-archive-01692d2.mjs';
 import {validateUpdate01692D1,updateIdentity01692D1,planUpdate01692D1,canUpdateGroup01692D1} from './crm-order-update-01692d1.mjs';
 import {validateCreate01692D,createIdentity01692D,existingCreation01692D,planCreate01692D,creationBatch01692D} from './crm-order-create-01692d.mjs';
 // 01685: fixed server-side sources, isolated credentials and session-bound environments.
@@ -168,12 +168,13 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
  }
  read.readArchive=async({finance=false}={})=>{
   if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
-  const {sheetId,credentials}=settings(),accessToken=await token(credentials),url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent("'Видалені замовлення'!A1:AW")+'?valueRenderOption=FORMATTED_VALUE';
+  const {sheetId,credentials}=settings(),accessToken=await token(credentials),url='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId+'/values/'+encodeURIComponent("'Видалені замовлення'")+'?valueRenderOption=FORMATTED_VALUE';
   const result=await json(url,{headers:{authorization:'Bearer '+accessToken,...noStore}}),rows=result.values||[];
   if(!Array.isArray(rows)||rows.some(r=>!Array.isArray(r)))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
   if(rows.every(r=>r.every(v=>v===null||v===undefined||v==='')))return [];
   if(str(rows[1]?.[0]).trim()!=='ID'||str(rows[1]?.[21]).trim()!=='Товар'||!str(rows[1]?.[48]).trim())throw err('CRM_ARCHIVE_SCHEMA_01692D2',409);
-  return projectOrders01684(rows.slice(2),{finance});
+  const versions=new Map();for(const r of rows.slice(2)){const version=archiveVersion01692E2C(r[53]);if(version)versions.set(str(r[48]),version);}
+  return projectOrders01684(rows.slice(2),{finance}).map(r=>({...r,...(versions.get(r.orderGroup)||{})}));
  };
  read.checkArchiveBatch=async(input)=>{const ctx=await archiveContext(),data=await ctx.read();return {stage:'01692E2',items:checkArchiveBatch01692E2({...data,input})};};
  read.checkArchive=async(input)=>{const validated=validateArchiveBatch01692E2({action:input?.action,groups:[input?.orderGroup]},{check:true});const result=await read.checkArchiveBatch(validated),p=result.items[0];if(p.error)throw err(p.error,p.error.includes('NOT_FOUND')?404:409);return {stage:'01692D2',...p};};
