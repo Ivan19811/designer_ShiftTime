@@ -28,13 +28,15 @@ export function sourceDiagnostics01685(env=process.env){
 }
 const noStore={'cache-control':'no-store'};
 const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+// One redaction path for active and archived orders, including template financial totals.
+function redactOrderFinance(row){const {purchase,margin_item,sale,profit,forClient,totalPurchaseSum,...safe}=row;return safe;}
 export function projectOrders01684(values,{finance=false}={}){
  if(!Array.isArray(values)||values.some(r=>!Array.isArray(r)))throw err('CRM_SHEETS_INVALID_RESPONSE_01684',502);
  // Original listOrders_ mapping A:AW. Return purchase, margin, sale and profit only for a finance-authorized session; never return settlements.
  const out=[];
  for(const r of values){if(!(r[0]||r[21]||r[22]||r[48]))continue;
   if(str(r[0]).trim().toUpperCase()==='ID' && str(r[21]).trim()==='Товар')continue;
-  out.push({...(finance?{purchase:str(r[25]),margin_item:str(r[26]),sale:str(r[35]),profit:str(r[37])}:{}),id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
+  out.push({...(finance?{purchase:str(r[25]),margin_item:str(r[26]),sale:str(r[35]),profit:str(r[37]),forClient:str(r[36]),totalPurchaseSum:str(r[33])}:{}),id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
  }
  return out;
 }
@@ -288,7 +290,7 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   if(['archived-orders','order-archive-check','order-archive','order-archive-batch-check','order-archive-batch'].includes(operation)){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canArchiveOrder(grants,target))throw err('CRM_ARCHIVE_DENIED_01692D2');return grants;};
    const grants=await check();
-   if(operation==='archived-orders'&&method==='GET'){const finance=grants.permissions.includes('crm.page.finance_widget'),rows=await (readArchive||readers.test.readArchive)({finance});const fresh=await check();return {stage:'01692D2',rows:finance&&fresh.permissions.includes('crm.page.finance_widget')?rows:rows.map(({purchase,margin_item,sale,profit,...r})=>r)};}
+   if(operation==='archived-orders'&&method==='GET'){const finance=grants.permissions.includes('crm.page.finance_widget'),rows=await (readArchive||readers.test.readArchive)({finance});const fresh=await check();return {stage:'01692D2',rows:finance&&fresh.permissions.includes('crm.page.finance_widget')?rows:rows.map(redactOrderFinance)};}
    if(operation==='order-archive-batch-check'&&method==='POST'){const input=validateArchiveBatch01692E2(body,{check:true});const data=await readers.test.checkArchiveBatch(input);await check();return data;}
    if(operation==='order-archive-batch'&&method==='POST'){const input=validateArchiveBatch01692E2(body);if(typeof withWriteLock!=='function')throw err('CRM_TTN_LOCK_UNAVAILABLE_01690',503);return withWriteLock(async()=>{await check();return readers.test.moveArchiveBatch(input,{storeId,userId:session.userId},check);});}
    if(operation==='order-archive-check'&&method==='GET'){const data=await (checkArchive||readers.test.checkArchive)(body);await check();return data;}
@@ -351,6 +353,6 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   const {grants:fresh}=await authorize(session,storeId,origin);
   if(!fresh.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   const allowFinance=finance&&fresh.permissions.includes('crm.page.finance_widget');
-  return {stage:'01684',rows:allowFinance?rows:rows.map(({purchase,margin_item,sale,profit,...row})=>row),readOnly:true};
+  return {stage:'01684',rows:allowFinance?rows:rows.map(redactOrderFinance),readOnly:true};
  };
 }
