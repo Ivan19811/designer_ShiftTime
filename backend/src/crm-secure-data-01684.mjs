@@ -275,7 +275,21 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   }
   if(operation==='message-templates'&&method==='GET'){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canPreviewMessage(grants,target))throw err('CRM_TG_DENIED_01692E');};await check();
-   const templates=templateStore?(await templateStore.read(storeId,()=>telegramTemplates01692E(env))).templates:telegramTemplates01692E(env);await check();return {stage:'01692E',templates};
+   const templates=templateStore?(await templateStore.read(storeId,()=>telegramTemplates01692E(env))).templates:telegramTemplates01692E(env);
+   // Existing template-only request remains supported. The send dialog requests the selected AW
+   // and receives fresh, authorized financial values instead of relying on a possibly stale list.
+   if(body?.orderGroup===undefined){await check();return {stage:'01692E',templates};}
+   const group=body.orderGroup;if(typeof group!=='string'||!/^\d{1,20}$/.test(group))throw err('CRM_ORDER_GROUP_INVALID_01691',400);
+   const initial=await authorize(session,storeId,origin);if(!canPreviewMessage(initial.grants,initial.target))throw err('CRM_TG_DENIED_01692E');
+   const finance=initial.grants.permissions.includes('crm.page.finance_widget');
+   const rows=await (readOrders?readOrders(initial.target):readers[initial.target]({finance}));
+   const matches=rows.filter(r=>str(r.orderGroup).trim()===group),heads=matches.filter(r=>str(r.id).trim());
+   if(!matches.length)throw err('CRM_ORDER_NOT_FOUND_01691',404);
+   if(heads.length!==1||matches[0]!==heads[0])throw err('CRM_ORDER_AMBIGUOUS_01691',409);
+   const fresh=await authorize(session,storeId,origin);if(!canPreviewMessage(fresh.grants,fresh.target))throw err('CRM_TG_DENIED_01692E');
+   const allowed=finance&&fresh.grants.permissions.includes('crm.page.finance_widget');
+   const totals=Object.fromEntries(['forClient','totalPurchaseSum','sale'].map(k=>[k,allowed?str(heads[0][k]).trim():'']));
+   return {stage:'01692E',templates,messageContext:'01692E2E',orderGroup:group,financeAllowed:allowed,totals};
   }
   if(operation==='template-settings'&&(method==='GET'||method==='POST')){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canManageTemplates(grants,target)||method==='POST'&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1!=='true')throw err('CRM_TEMPLATE_DENIED_01692E1');};await check();
