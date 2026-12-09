@@ -60,6 +60,16 @@ window.mountTemplateCss = function () {
     }
 
 
+    /* Telegram sends plain text: preserve explicit newlines, empty lines and spaces.
+       Do not depend on a Tailwind utility being present in the local build. */
+    #tpl-center #tpl-preview {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: normal;
+      line-height: 1.45;
+      overflow: auto;
+    }
+
     /* full-screen для JSON-модалки */
 #tpl-json-dialog.is-fullscreen{
   width: 96vw !important;

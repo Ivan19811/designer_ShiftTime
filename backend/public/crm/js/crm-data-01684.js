@@ -52,15 +52,21 @@ export async function moveArchiveBatch01692E2(body){const d=await archiveRequest
 async function deliveryRequest01692E(path,body,signal,stage='01692E'){
  const token=getCrmAuthToken01581(),scope=getCrmAuthScope01581();if(!token||!scope?.storeId)throw Error('CRM_AUTH_REQUIRED_01684');
  const timeout=AbortSignal.timeout(90000);const res=await fetch(ssoApiBase01581()+'/crm-data/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+token,'x-st-store-id':scope.storeId,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal:signal?AbortSignal.any([signal,timeout]):timeout});
- const data=await res.json().catch(()=>({}));logCrm01587('crm.delivery.response',{route:'/crm-data/'+path,httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
+ const data=await res.json().catch(()=>({}));logCrm01587('crm.delivery.response',{route:'/crm-data/'+path.split('?')[0],httpStatus:res.status,reason:res.ok?'none':crmLogErrorCode01587(data.error)});
  if(!res.ok)throw Error(/^[A-Z0-9_]+$/.test(data.error||'')?data.error:'HTTP_'+res.status);
  if(data.stage!==stage)throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return data;
 }
 export async function trackNp01692E(body){const d=await deliveryRequest01692E('np-status',body);if(d.ok!==true||d.ttn!==body.expectedTtn||typeof d.code!=='string')throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return d;}
-export async function readMessageTemplates01692E(signal){const d=await deliveryRequest01692E('message-templates',null,signal);if(!Array.isArray(d.templates))throw Error('CRM_TG_TEMPLATES_INVALID_01692E');return d.templates;}
+export async function readMessageTemplates01692E(orderGroup,signal){
+ const d=await deliveryRequest01692E('message-templates?'+new URLSearchParams({orderGroup}),null,signal);
+ if(d.messageContext!=='01692E2E')throw Error('CRM_TG_CONTEXT_VERSION_01692E2E');
+ if(d.orderGroup!==orderGroup||!Array.isArray(d.templates)||typeof d.financeAllowed!=='boolean'||!['forClient','totalPurchaseSum','sale'].every(k=>typeof d.totals?.[k]==='string'))throw Error('CRM_TG_CONTEXT_INVALID_01692E2E');
+ return d;
+}
 export async function sendTestTelegram01692E(body){const d=await deliveryRequest01692E('telegram-send',body);if(d.ok!==true||!/^\d+$/.test(d.messageId))throw Error('CRM_DELIVERY_INVALID_RESPONSE_01692E');return d;}
 
-export async function readTemplateSettings01692E1(signal){return deliveryRequest01692E('template-settings',null,signal,'01692E1');}
-export async function saveTemplateSettings01692E1(body){return deliveryRequest01692E('template-settings',body,undefined,'01692E1');}
+function templateOwnershipResponse01692E2F(d){if(d.ownershipVersion!=='01692E2F'||typeof d.canImport!=='boolean'||!Array.isArray(d.templates)||d.templates.some(t=>typeof t.canEdit!=='boolean'||typeof t.canDelete!=='boolean'||!['mine','shared'].includes(t.ownership)))throw Error('CRM_TEMPLATE_OWNERSHIP_VERSION_01692E2F');return d;}
+export async function readTemplateSettings01692E1(signal){return templateOwnershipResponse01692E2F(await deliveryRequest01692E('template-settings',null,signal,'01692E1'));}
+export async function saveTemplateSettings01692E1(body){return templateOwnershipResponse01692E2F(await deliveryRequest01692E('template-settings',body,undefined,'01692E1'));}
 
 export async function trackNpBatch01692E1(body){const d=await deliveryRequest01692E('np-status-batch',body,undefined,'01692E1');if(d.ok!==true||!Array.isArray(d.results)||d.results.length!==body.items.length)throw Error('CRM_NP_BATCH_RESPONSE_INVALID_01692E1');return d;}

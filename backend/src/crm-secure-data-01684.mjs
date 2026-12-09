@@ -263,7 +263,7 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
  const canTrackNp=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.all_orders')&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet&&env.CRM_TEST_NP_TRACK_ENABLED_01692E==='true'&&!!str(env.NP_API_KEY).trim();
  const canWriteNp=(grants,target)=>canTrackNp(grants,target)&&canCreateOrder(grants,target)&&env.CRM_TEST_NP_STATUS_WRITE_ENABLED_01692E==='true';
  const canTelegram=(grants,target)=>canCreateOrder(grants,target)&&grants.permissions.includes('crm.page.messages')&&env.CRM_TEST_TELEGRAM_ENABLED_01692E==='true'&&telegramSettings01692E(env).configured;
- const canManageTemplates=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.settings_template')&&!!templateStore;
+ const canManageTemplates=(grants,target)=>target==='test'&&grants.permissions.includes('crm.page.settings_template')&&!!templateStore;
  const canPreviewMessage=(grants,target)=>canReadContact(grants,target)&&grants.permissions.includes('crm.page.messages');
 
  return async function({session,storeId,origin,operation,method,body}){
@@ -292,9 +292,10 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
    return {stage:'01692E',templates,messageContext:'01692E2E',orderGroup:group,financeAllowed:allowed,totals};
   }
   if(operation==='template-settings'&&(method==='GET'||method==='POST')){
-   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canManageTemplates(grants,target)||method==='POST'&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1!=='true')throw err('CRM_TEMPLATE_DENIED_01692E1');};await check();
-   if(method==='GET'){const result=await templateStore.read(storeId,()=>telegramTemplates01692E(env));await check();return {stage:'01692E1',...result};}
-   const result=await templateStore.save(storeId,body);return {stage:'01692E1',...result};
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canManageTemplates(grants,target)||method==='POST'&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1!=='true')throw err('CRM_TEMPLATE_DENIED_01692E1');return {userId:session.userId,scopeRole:grants.scopeRole};};const actor=await check();
+   const recheck=async()=>{const fresh=await check();if(fresh.scopeRole!==actor.scopeRole||fresh.userId!==actor.userId)throw err('CRM_TEMPLATE_DENIED_01692E1');};
+   if(method==='GET'){const result=await templateStore.read(storeId,()=>telegramTemplates01692E(env),actor);await recheck();return {stage:'01692E1',...result};}
+   const result=await templateStore.save(storeId,body,actor,()=>telegramTemplates01692E(env),recheck);return {stage:'01692E1',...result};
   }
   if(operation==='telegram-send'&&method==='POST'){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canTelegram(grants,target))throw err('CRM_TG_DENIED_01692E');};

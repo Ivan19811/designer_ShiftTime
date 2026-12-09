@@ -234,7 +234,7 @@ export function closeSendModal01692E(){modalGeneration++;document.getElementById
         forClient:      valForClient,
         priceClient:    valForClient, // alias
 
-        drop:           pick('drop','totalPurchaseSum'),
+        totalPurchaseSum: pick('totalPurchaseSum','drop'), // AH; shared engine supplies drop alias
         marketplace:    pick('marketplace'),
         itemsList:      pick('itemsList','itemslist','items','items_list'),
         description:    pick('description'),
@@ -264,18 +264,27 @@ export function closeSendModal01692E(){modalGeneration++;document.getElementById
 
 
 
-export async function openSendModal01692E(g,{getTemplates,send,scope,isCurrent=()=>true}){
+export async function openSendModal01692E(g,{getTemplates,send,scope,isCurrent=()=>true,diagnostic=()=>{}}){
  closeSendModal01692E();const generation=modalGeneration;
  const current=()=>generation===modalGeneration&&isCurrent();
- const templates=await getTemplates();if(!current())return;
  const modal=ensureModal(),select=modal.querySelector('#send-tpl-select'),editor=modal.querySelector('#send-tpl-preview'),dest=modal.querySelector('#send-dest'),sendBtn=modal.querySelector('#send-tpl-send'),footer=modal.querySelector('.foot-extra');
- const orderData={...g.head,orderId:g.head.id,itemsList:g.rows.filter(r=>r.product).map(r=>[r.product,r.size,r.price&&r.price+' грн'].filter(Boolean).join(' — ')).join('\n')};
- const ds=buildDataset(normalizeForTemplate(orderData),null,orderData);
  dest.textContent='Окремий тестовий чат (налаштування Render)';
- footer.textContent=send?'Перевірте текст і не використовуйте реальні контакти у тестовому чаті.':'TEST: надсилання ботом вимкнено на сервері.';
+ select.disabled=editor.disabled=sendBtn.disabled=true;footer.textContent='Завантаження шаблонів і сум замовлення…';modal.classList.remove('hidden');
+ let context;try{context=await getTemplates();if(context?.messageContext!=='01692E2E'||context.orderGroup!==String(g.head.orderGroup)||!Array.isArray(context.templates)||typeof context.financeAllowed!=='boolean'||!['forClient','totalPurchaseSum','sale'].every(k=>typeof context.totals?.[k]==='string'))throw Error('CRM_TG_CONTEXT_VERSION_01692E2E');}catch(e){if(current()){const code=e?.message==='CRM_TG_CONTEXT_VERSION_01692E2E'?'CRM_TG_CONTEXT_VERSION_01692E2E':'CRM_TG_CONTEXT_INVALID_01692E2E';footer.textContent=code==='CRM_TG_CONTEXT_VERSION_01692E2E'?'Версія Backend не підтримує нові дані повідомлення. Перевірте деплой Render 01692E2E.':'Не вдалося отримати перевірені дані замовлення. ['+code+']';diagnostic('error',code);}return;}
+ if(!current())return;
+ const {templates,financeAllowed,totals}=context;
+ const orderData={...g.head,orderId:g.head.id,itemsList:g.rows.filter(r=>r.product).map(r=>[r.product,r.size,r.price&&r.price+' грн'].filter(Boolean).join(' — ')).join('\n')};
+ // The selected AW's authorized, freshly read values are authoritative. No fallback to a
+ // stale list, line price, today's catalog or guessed zero. Remove every legacy alias first.
+ for(const k of ['forClient','priceClient','forclient','priceclient','clientPrice','totalPurchaseSum','drop','salePrice','sale_price','priceSale','sellPrice','sale','prodazhu'])delete orderData[k];
+ if(financeAllowed)Object.assign(orderData,totals);
+ const ds=buildDataset(normalizeForTemplate(orderData),null,orderData);
+ const baseNotice=send?'Перевірте текст і не використовуйте реальні контакти у тестовому чаті.':'TEST: надсилання ботом вимкнено на сервері.';
+ const missing=[...(!financeAllowed?['Немає дозволу на фінансові дані.']:[]),...(financeAllowed&&totals.forClient===''?['AK (вартість для клієнта) порожня.']:[]),...(financeAllowed&&totals.totalPurchaseSum===''?['AH (дроп-ціна) порожня.']:[])];
+ diagnostic(missing.length?'incomplete':'ready',!financeAllowed?'CRM_TG_FINANCE_DENIED_01692E2E':totals.forClient===''&&totals.totalPurchaseSum===''?'CRM_TG_AH_AK_EMPTY_01692E2E':totals.forClient===''?'CRM_TG_AK_EMPTY_01692E2E':totals.totalPurchaseSum===''?'CRM_TG_AH_EMPTY_01692E2E':'none');
  for(const t of templates){const opt=document.createElement('option');opt.value=t.id;opt.textContent=t.name;select.append(opt);}
- const render=()=>{const t=templates.find(x=>x.id===select.value);editor.value=window.TemplateEngine.render(t?.content||'',ds);};
- select.onchange=render;render();sendBtn.disabled=!send;
+ const render=()=>{const t=templates.find(x=>x.id===select.value);editor.value=window.TemplateEngine.render(t?.content||'',ds);footer.textContent=[baseNotice,...missing].join(' ');const src=t?.content||'';const needsClient=/\b(?:priceClient|forClient|priceclient|forclient|clientPrice)\b/.test(src),needsDrop=/\b(?:drop|totalPurchaseSum)\b/.test(src);sendBtn.disabled=!send||!t||(needsClient&&(!financeAllowed||totals.forClient===''))||(needsDrop&&(!financeAllowed||totals.totalPurchaseSum===''));};
+ select.disabled=editor.disabled=false;select.onchange=render;render();
  if(send)sendBtn.onclick=async()=>{
   if(!current()||sendBtn.disabled)return;const text=editor.value.trim();if(!text||text.length>4000){footer.textContent='Введіть від 1 до 4000 символів.';return;}
   // Persist a request identifier (not message text) for safe repeat after an uncertain response.

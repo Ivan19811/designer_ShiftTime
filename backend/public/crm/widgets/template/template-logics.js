@@ -195,6 +195,7 @@
            root.querySelector('textarea');
   }
   function insertAtCursor(textarea, text) {
+    if(!textarea||textarea.disabled||textarea.readOnly)return;
     if (!textarea) return;
     const start = textarea.selectionStart ?? textarea.value.length;
     const end   = textarea.selectionEnd   ?? textarea.value.length;

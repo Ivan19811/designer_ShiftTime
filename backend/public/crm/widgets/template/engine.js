@@ -92,7 +92,14 @@
       return out;
     };
 
-    return run(tpl, data);
+    // Canonical order totals: AK is the customer amount, AH is purchase/drop.
+    // Use the same aliases in the editor's sample/JSON and the send modal.
+    const ctx = {...data};
+    for (const keys of [['forClient','priceClient','forclient','priceclient','clientPrice'],['totalPurchaseSum','drop']]) {
+      const value = keys.map(k=>ctx[k]).find(v=>v!=null&&String(v).trim()!=='');
+      if (value!==undefined) for(const key of keys) ctx[key]=value;
+    }
+    return run(tpl, ctx);
   }
 
   function registerHelper(name, fn) {
