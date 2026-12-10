@@ -1,4 +1,4 @@
-import {trackNp01692E,trackNpBatch01692E1,trackingBatchInput01692E1,telegramSettings01692E,telegramTemplates01692E,telegramSend01692E,telegramInput01692E,trackingInput01692E} from './crm-delivery-01692e.mjs';
+import {trackNp01692E,trackNpBatch01692E1,trackingBatchInput01692E1,telegramSettings01692E,telegramTemplates01692E,telegramSend01692E,telegramInput01692E,telegramDestination01693,trackingInput01692E} from './crm-delivery-01692e.mjs';
 import {archiveVersion01692E2C,validateArchive01692D2,archiveIdentity01692D2,archiveSchema01692D2,archiveSnapshot01692D2,planArchive01692D2,validateArchiveBatch01692E2,checkArchiveBatch01692E2,planArchiveBatch01692E2} from './crm-order-archive-01692d2.mjs';
 import {validateUpdate01692D1,updateIdentity01692D1,planUpdate01692D1,canUpdateGroup01692D1} from './crm-order-update-01692d1.mjs';
 import {validateCreate01692D,createIdentity01692D,existingCreation01692D,planCreate01692D,creationBatch01692D} from './crm-order-create-01692d.mjs';
@@ -289,7 +289,13 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
    const fresh=await authorize(session,storeId,origin);if(!canPreviewMessage(fresh.grants,fresh.target))throw err('CRM_TG_DENIED_01692E');
    const allowed=finance&&fresh.grants.permissions.includes('crm.page.finance_widget');
    const totals=Object.fromEntries(['forClient','totalPurchaseSum','sale'].map(k=>[k,allowed?str(heads[0][k]).trim():'']));
-   return {stage:'01692E',templates,messageContext:'01692E2E',orderGroup:group,financeAllowed:allowed,totals};
+   let destination;
+   if(str(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693).trim()){
+    try{if(!canTelegram(fresh.grants,fresh.target))throw err('CRM_TG_DENIED_01692E');const order=await (readContactOrder||readers.test.readContactOrder)(group);destination=telegramDestination01693(env,{storeId,userId:session.userId},order,group);}
+    catch(e){destination={blocked:true,reason:/^CRM_[A-Z0-9_]+$/.test(e?.message||'')?e.message:'CRM_TG_DESTINATION_UNAVAILABLE_01693'};}
+    const last=await authorize(session,storeId,origin);if(!canPreviewMessage(last.grants,last.target)||allowed&&!last.grants.permissions.includes('crm.page.finance_widget'))throw err('CRM_TG_DENIED_01692E');if(!canTelegram(last.grants,last.target))destination={blocked:true,reason:'CRM_TG_DENIED_01692E'};
+   }
+   return {stage:'01692E',templates,messageContext:'01692E2E',orderGroup:group,financeAllowed:allowed,totals,...(destination?{destination}:{})};
   }
   if(operation==='template-settings'&&(method==='GET'||method==='POST')){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canManageTemplates(grants,target)||method==='POST'&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1!=='true')throw err('CRM_TEMPLATE_DENIED_01692E1');return {userId:session.userId,scopeRole:grants.scopeRole};};const actor=await check();

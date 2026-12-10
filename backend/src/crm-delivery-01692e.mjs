@@ -1,5 +1,5 @@
 // TEST-only shipment tracking and explicit Telegram test messages. No carrier creation.
-import {createHash} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {groupSnapshot01691} from './crm-order-contact-01691.mjs';
 import {novaPoshtaTracking01692E,novaPoshtaTrackingBatch01692E1,assertNovaPoshtaRateLimit01542} from './nova-poshta-directory-01542.mjs';
 const s=v=>String(v??'').trim();
@@ -35,6 +35,24 @@ export function telegramSettings01692E(env){
  const token=s(env.CRM_TEST_TELEGRAM_BOT_TOKEN_01692E),chatId=s(env.CRM_TEST_TELEGRAM_CHAT_ID_01692E);
  return {token,chatId,configured:/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(token)&&/^-?\d{1,20}$/.test(chatId)};
 }
+// Optional TEST partner routing. The partner is read from the verified order, never from the browser.
+export function telegramPartnerChat01693(env,identity,order){
+ const config=s(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693);
+ if(!config)return telegramSettings01692E(env).chatId;
+ if(!s(env.CRM_ALLOWED_STORE_ID_01683)||identity.storeId!==s(env.CRM_ALLOWED_STORE_ID_01683))throw err('CRM_TG_PARTNER_STORE_DENIED_01693',403);
+ let routes;try{routes=JSON.parse(config);}catch{throw err('CRM_TG_PARTNER_CONFIG_INVALID_01693',503);}
+ if(!Array.isArray(routes)||!routes.length||routes.length>100||routes.some(r=>!r||typeof r.partner!=='string'||!s(r.partner)||typeof r.chatId!=='string'||!/^[-]?\d{1,20}$/.test(r.chatId)||Object.keys(r).some(k=>!['partner','chatId'].includes(k)))||new Set(routes.map(r=>s(r.partner))).size!==routes.length)throw err('CRM_TG_PARTNER_CONFIG_INVALID_01693',503);
+ const partner=s(order?.customer?.partner),route=routes.find(r=>s(r.partner)===partner);
+ if(!partner||!route)throw err('CRM_TG_PARTNER_NOT_CONFIGURED_01693',409);
+ return route.chatId;
+}
+export function telegramDestination01693(env,identity,order,group){
+ if(!s(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693))return null;
+ const chatId=telegramPartnerChat01693(env,identity,order),partner=s(order.customer.partner),{token,configured}=telegramSettings01692E(env);
+ if(!configured)throw err('CRM_TG_NOT_CONFIGURED_01692E',503);
+ const proof=createHmac('sha256',token).update(JSON.stringify([identity.storeId,identity.userId,group,partner,chatId])).digest('hex');
+ return {partner,proof};
+}
 export function telegramTemplates01692E(env){
  // Original template format. The safe default contains no contact data.
  const fallback=[{id:'test-order',name:'TEST — замовлення',content:'TEST ShiftTime\nЗамовлення №{{orderId}}\n{{itemsList}}\nСтатус: {{status}}'}];
@@ -42,18 +60,18 @@ export function telegramTemplates01692E(env){
  try{const a=JSON.parse(env.CRM_TEST_TELEGRAM_TEMPLATES_JSON_01692E);if(!Array.isArray(a)||!a.length||a.length>50||a.some(t=>!t||typeof t.id!=='string'||t.id.length>100||typeof t.name!=='string'||t.name.length>150||typeof t.content!=='string'||t.content.length>8000)||new Set(a.map(t=>t.id)).size!==a.length)throw Error();return a.map(({id,name,content})=>({id,name,content}));}catch{throw err('CRM_TG_TEMPLATES_INVALID_01692E',503);}
 }
 export function telegramInput01692E(input){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['orderGroup','requestId','text'].includes(k))||!['orderGroup','requestId','text'].every(k=>typeof input[k]==='string')||!/^\d{1,20}$/.test(input.orderGroup)||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)||!s(input.text)||input.text.length>4000)throw err('CRM_TG_INPUT_INVALID_01692E');return input;
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['orderGroup','requestId','text','destinationProof'].includes(k))||!['orderGroup','requestId','text'].every(k=>typeof input[k]==='string')||!/^\d{1,20}$/.test(input.orderGroup)||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestId)||!s(input.text)||input.text.length>4000||input.destinationProof!==undefined&&(typeof input.destinationProof!=='string'||! /^[a-f0-9]{64}$/.test(input.destinationProof)))throw err('CRM_TG_INPUT_INVALID_01692E');return input;
 }
 export async function telegramSend01692E({input,identity,env,recheck,verifyGroup,ledger,fetcher=globalThis.fetch}){
- telegramInput01692E(input);const {token,chatId,configured}=telegramSettings01692E(env);if(!configured)throw err('CRM_TG_NOT_CONFIGURED_01692E',503);
+ telegramInput01692E(input);const {token,configured}=telegramSettings01692E(env);if(!configured)throw err('CRM_TG_NOT_CONFIGURED_01692E',503);
  if(!ledger)throw err('CRM_TG_LEDGER_UNAVAILABLE_01692E',503);
- await verifyGroup(input.orderGroup);await recheck();
+ const order=await verifyGroup(input.orderGroup);const chatId=telegramPartnerChat01693(env,identity,order),dest=telegramDestination01693(env,identity,order,input.orderGroup);if(dest?input.destinationProof!==dest.proof:input.destinationProof!==undefined)throw err('CRM_TG_DESTINATION_CHANGED_01693',409);await recheck();
  const digest=createHash('sha256').update(JSON.stringify([input.orderGroup,chatId,input.text])).digest('hex');
  const key={...identity,requestId:input.requestId,digest,orderGroup:input.orderGroup};
  const reservation=await ledger.reserve(key);
  if(!reservation.fresh){if(reservation.digest!==digest)throw err('CRM_TG_REQUEST_CONFLICT_01692E',409);if(reservation.state==='sent')return {ok:true,stage:'01692E',messageId:reservation.messageId,replayed:true};throw err('CRM_TG_UNCONFIRMED_01692E',409);}
  // Reservation is committed BEFORE the external call. Uncertain requests are never re-sent automatically.
- try{await recheck();const response=await fetcher('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text:'[TEST CRM]\n'+input.text,link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(15000)});
+ try{await recheck();if(dest&&telegramDestination01693(env,identity,await verifyGroup(input.orderGroup),input.orderGroup)?.proof!==dest.proof)throw Error('route changed');await recheck();const response=await fetcher('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text:'[TEST CRM]\n'+input.text,link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(15000)});
   const data=await response.json();if(!response.ok||data?.ok!==true||!Number.isInteger(data?.result?.message_id)||String(data.result.chat?.id)!==chatId)throw Error('provider');
   const messageId=String(data.result.message_id);await ledger.confirm(key,messageId);return {ok:true,stage:'01692E',messageId,replayed:false};
  }catch{throw err('CRM_TG_UNCONFIRMED_01692E',502);}

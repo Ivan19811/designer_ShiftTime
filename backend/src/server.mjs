@@ -1,7 +1,8 @@
 import {createTemplateStore01692E1} from './crm-template-store-01692e1.mjs';
 import {createTelegramLedger01692E} from './crm-telegram-ledger-01692e.mjs';
 import {readCrmSessionTarget01685} from './crm-session-environment-01685.mjs';
-import {createCrmSecureData01684} from './crm-secure-data-01684.mjs';
+import {autoNpSettings01693,createAutoNpCycle01693,startAutoNp01693} from './crm-delivery-scheduler-01693.mjs';
+import {makeSheetsReader01684,createCrmSecureData01684} from './crm-secure-data-01684.mjs';
 import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
 import {commitFastCatalog01624H} from './commerce-snapshot-service.mjs';
@@ -1314,5 +1315,14 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   return sendJson(res,404,{error:'Not found',requestId:rid});
 }
 const server=http.createServer((req,res)=>{const rid=requestId(req);res.setHeader('x-st-request-id',rid);attachHttpTrafficMeter01194(req,res);runTrafficContext01201({requestId:rid,method:req.method,pathname:new URL(req.url||'/','http://localhost').pathname},()=>route(req,res,rid)).catch(err=>{console.error(`[${config.stage}]`,err);if(!res.headersSent){applyCors(req,res,config.corsOrigin);sendJson(res,err.statusCode||500,{error:err.message||'Internal Server Error',...(Number.isInteger(err.upstreamStatus)&&err.upstreamStatus>=0&&err.upstreamStatus<=599?{upstreamStatus:err.upstreamStatus,upstreamReason:/^[A-Z_]{1,50}$/.test(err.upstreamReason||'')?err.upstreamReason:'UNKNOWN'}:{}),stage:config.stage,requestId:res.getHeader('x-st-request-id')||rid,...(err.statusCode===403&&/^ST_ACCESS_ACTION_DENIED_01600$/.test(String(err.code||err.message||''))?{requiredPermission:String(err.permission||''),accessDenialReason:String(err.denialReason||'missing-effective-permission')}:{})});}else res.end();});});
-server.listen(config.port,config.host,()=>{console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
+function startCrmAutoNp01693(){
+  if(!autoNpSettings01693(process.env).enabled){if(process.env.CRM_TEST_NP_AUTO_ENABLED_01693==='true')console.warn('[CRM NP AUTO 01693] configuration incomplete; disabled');return;}
+  const reader=makeSheetsReader01684({target:'test'});
+  const report=data=>console.log('[CRM NP AUTO 01693]',JSON.stringify(data));
+  const run=createAutoNpCycle01693({readOrders:reader,trackBatch:reader.trackNp,report,tryLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{
+    const r=await c.query('SELECT pg_try_advisory_xact_lock(1690, 1) AS acquired');if(!r.rows[0]?.acquired)return null;return fn();
+  })});
+  startAutoNp01693({run,report});
+}
+server.listen(config.port,config.host,()=>{startCrmAutoNp01693();console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});

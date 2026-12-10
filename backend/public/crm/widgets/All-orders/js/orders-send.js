@@ -272,30 +272,32 @@ export async function openSendModal01692E(g,{getTemplates,send,scope,isCurrent=(
  select.disabled=editor.disabled=sendBtn.disabled=true;footer.textContent='Завантаження шаблонів і сум замовлення…';modal.classList.remove('hidden');
  let context;try{context=await getTemplates();if(context?.messageContext!=='01692E2E'||context.orderGroup!==String(g.head.orderGroup)||!Array.isArray(context.templates)||typeof context.financeAllowed!=='boolean'||!['forClient','totalPurchaseSum','sale'].every(k=>typeof context.totals?.[k]==='string'))throw Error('CRM_TG_CONTEXT_VERSION_01692E2E');}catch(e){if(current()){const code=e?.message==='CRM_TG_CONTEXT_VERSION_01692E2E'?'CRM_TG_CONTEXT_VERSION_01692E2E':'CRM_TG_CONTEXT_INVALID_01692E2E';footer.textContent=code==='CRM_TG_CONTEXT_VERSION_01692E2E'?'Версія Backend не підтримує нові дані повідомлення. Перевірте деплой Render 01692E2E.':'Не вдалося отримати перевірені дані замовлення. ['+code+']';diagnostic('error',code);}return;}
  if(!current())return;
- const {templates,financeAllowed,totals}=context;
+ const {templates,financeAllowed,totals,destination}=context;
+ const routeOk=!destination||destination.blocked!==true&&typeof destination.partner==='string'&&/^[a-f0-9]{64}$/.test(destination.proof||'');
+ if(destination)dest.textContent=routeOk?'TEST — партнер: '+destination.partner:'TEST — чат партнера недоступний';
  const orderData={...g.head,orderId:g.head.id,itemsList:g.rows.filter(r=>r.product).map(r=>[r.product,r.size,r.price&&r.price+' грн'].filter(Boolean).join(' — ')).join('\n')};
  // The selected AW's authorized, freshly read values are authoritative. No fallback to a
  // stale list, line price, today's catalog or guessed zero. Remove every legacy alias first.
  for(const k of ['forClient','priceClient','forclient','priceclient','clientPrice','totalPurchaseSum','drop','salePrice','sale_price','priceSale','sellPrice','sale','prodazhu'])delete orderData[k];
  if(financeAllowed)Object.assign(orderData,totals);
  const ds=buildDataset(normalizeForTemplate(orderData),null,orderData);
- const baseNotice=send?'Перевірте текст і не використовуйте реальні контакти у тестовому чаті.':'TEST: надсилання ботом вимкнено на сервері.';
+ const baseNotice=!routeOk?'Надсилання заблоковано: '+(destination?.reason||'CRM_TG_DESTINATION_UNAVAILABLE_01693'):send?'Перевірте текст і не використовуйте реальні контакти у тестовому чаті.':'TEST: надсилання ботом вимкнено на сервері.';
  const missing=[...(!financeAllowed?['Немає дозволу на фінансові дані.']:[]),...(financeAllowed&&totals.forClient===''?['AK (вартість для клієнта) порожня.']:[]),...(financeAllowed&&totals.totalPurchaseSum===''?['AH (дроп-ціна) порожня.']:[])];
  diagnostic(missing.length?'incomplete':'ready',!financeAllowed?'CRM_TG_FINANCE_DENIED_01692E2E':totals.forClient===''&&totals.totalPurchaseSum===''?'CRM_TG_AH_AK_EMPTY_01692E2E':totals.forClient===''?'CRM_TG_AK_EMPTY_01692E2E':totals.totalPurchaseSum===''?'CRM_TG_AH_EMPTY_01692E2E':'none');
  for(const t of templates){const opt=document.createElement('option');opt.value=t.id;opt.textContent=t.name;select.append(opt);}
- const render=()=>{const t=templates.find(x=>x.id===select.value);editor.value=window.TemplateEngine.render(t?.content||'',ds);footer.textContent=[baseNotice,...missing].join(' ');const src=t?.content||'';const needsClient=/\b(?:priceClient|forClient|priceclient|forclient|clientPrice)\b/.test(src),needsDrop=/\b(?:drop|totalPurchaseSum)\b/.test(src);sendBtn.disabled=!send||!t||(needsClient&&(!financeAllowed||totals.forClient===''))||(needsDrop&&(!financeAllowed||totals.totalPurchaseSum===''));};
+ const render=()=>{const t=templates.find(x=>x.id===select.value);editor.value=window.TemplateEngine.render(t?.content||'',ds);footer.textContent=[baseNotice,...missing].join(' ');const src=t?.content||'';const needsClient=/\b(?:priceClient|forClient|priceclient|forclient|clientPrice)\b/.test(src),needsDrop=/\b(?:drop|totalPurchaseSum)\b/.test(src);sendBtn.disabled=!send||!routeOk||!t||(needsClient&&(!financeAllowed||totals.forClient===''))||(needsDrop&&(!financeAllowed||totals.totalPurchaseSum===''));};
  select.disabled=editor.disabled=false;select.onchange=render;render();
  if(send)sendBtn.onclick=async()=>{
   if(!current()||sendBtn.disabled)return;const text=editor.value.trim();if(!text||text.length>4000){footer.textContent='Введіть від 1 до 4000 символів.';return;}
   // Persist a request identifier (not message text) for safe repeat after an uncertain response.
-  sendBtn.disabled=true;let hash;try{hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).map(x=>x.toString(16).padStart(2,'0')).join('');}catch{if(current()){footer.textContent='Не вдалося сформувати ID повідомлення.';sendBtn.disabled=false;}return;}if(!current())return;sendBtn.disabled=false;
+  sendBtn.disabled=true;let hash;try{hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(destination?.proof?JSON.stringify([text,destination.proof]):text)))).map(x=>x.toString(16).padStart(2,'0')).join('');}catch{if(current()){footer.textContent='Не вдалося сформувати ID повідомлення.';sendBtn.disabled=false;}return;}if(!current())return;sendBtn.disabled=false;
   const key='st.crm.tg.pending.v1:'+JSON.stringify([scope.accountId,scope.storeId,scope.userId,String(g.head.orderGroup)]);
   let pending;try{pending=JSON.parse(localStorage.getItem(key)||'null');}catch{footer.textContent='Сховище недоступне. Запис заблоковано.';return;}
   if(pending&&pending.hash!==hash){footer.textContent='Попереднє повідомлення ще не підтверджено. Відновіть попередній текст і перевірте тестовий чат; новий запис заблоковано.';return;}
-  if(!confirm(pending?'Перевірити попередню спробу? Якщо сервер уже прийняв цей ID, повторного надсилання не буде.':'Надіслати повідомлення в окремий TEST чат Telegram?'))return;
+  if(!confirm(pending?'Перевірити попередню спробу? Якщо сервер уже прийняв цей ID, повторного надсилання не буде.':'Надіслати повідомлення в TEST чат Telegram'+(destination?.partner?' партнера '+destination.partner:'')+'?'))return;
   const requestId=pending?.requestId||crypto.randomUUID();try{localStorage.setItem(key,JSON.stringify({requestId,hash}));}catch{footer.textContent='Не вдалося зберегти ID запиту.';return;}
   sendBtn.disabled=true;editor.disabled=true;select.disabled=true;
-  try{const result=await send({orderGroup:String(g.head.orderGroup),requestId,text});if(result.ok){try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p?.requestId===requestId)localStorage.removeItem(key);}catch{}if(current()){footer.textContent='Надіслано в TEST чат. ID: '+result.messageId;sendBtn.disabled=true;}}}
+  try{const result=await send({orderGroup:String(g.head.orderGroup),requestId,text,...(destination?.proof?{destinationProof:destination.proof}:{})});if(result.ok){try{const p=JSON.parse(localStorage.getItem(key)||'null');if(p?.requestId===requestId)localStorage.removeItem(key);}catch{}if(current()){footer.textContent='Надіслано в TEST чат. ID: '+result.messageId;sendBtn.disabled=true;}}}
   catch(e){if(current()){footer.textContent='Не вдалося підтвердити надсилання. Перевірте чат. Автоматичного повтору немає. ['+e.message+']';sendBtn.disabled=false;}}
   finally{if(current()){editor.disabled=false;select.disabled=false;}}
  };
