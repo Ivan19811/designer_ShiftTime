@@ -5,7 +5,7 @@ export function createCrmPermissionEvents01690A({connect,heartbeatMs=20000,maxSt
  const streams=new Set();let listener=null,connecting=null;
  const same=(s,p)=>s.userId===p.userId&&s.storeId===p.storeId;
  const send=(s,event)=>{if(s.res.destroyed||s.res.writableEnded)return s.close();try{if(!s.res.write(event))s.close();}catch{s.close();}};
- function invalidate(payload){let p;try{p=JSON.parse(payload);}catch{return;}if(!p?.userId||!p?.storeId)return;for(const s of streams)if(same(s,p))send(s,'event: permissions.changed\ndata: {}\n\n');}
+ function invalidate(payload){let p;try{p=JSON.parse(payload);}catch{return;}if(!p?.storeId)return;if(['delivery.changed','orders.changed','tracking.changed'].includes(p.event)){for(const s of streams)if(s.storeId===p.storeId)send(s,'event: '+p.event+'\ndata: {}\n\n');return;}if(!p.userId)return;for(const s of streams)if(same(s,p))send(s,'event: permissions.changed\ndata: {}\n\n');}
  async function ensureListener(){if(listener)return;if(connecting)return connecting;connecting=(async()=>{
   const c=await connect();let failed=false;
   const fail=()=>{if(failed)return;failed=true;if(listener===c)listener=null;for(const s of [...streams])s.close();try{c.release(true);}catch{}};

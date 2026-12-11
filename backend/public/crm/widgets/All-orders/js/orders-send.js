@@ -268,13 +268,13 @@ export async function openSendModal01692E(g,{getTemplates,send,scope,isCurrent=(
  closeSendModal01692E();const generation=modalGeneration;
  const current=()=>generation===modalGeneration&&isCurrent();
  const modal=ensureModal(),select=modal.querySelector('#send-tpl-select'),editor=modal.querySelector('#send-tpl-preview'),dest=modal.querySelector('#send-dest'),sendBtn=modal.querySelector('#send-tpl-send'),footer=modal.querySelector('.foot-extra');
- dest.textContent='Окремий тестовий чат (налаштування Render)';
+ dest.textContent='Окремий тестовий чат (налаштування сервера)';
  select.disabled=editor.disabled=sendBtn.disabled=true;footer.textContent='Завантаження шаблонів і сум замовлення…';modal.classList.remove('hidden');
  let context;try{context=await getTemplates();if(context?.messageContext!=='01692E2E'||context.orderGroup!==String(g.head.orderGroup)||!Array.isArray(context.templates)||typeof context.financeAllowed!=='boolean'||!['forClient','totalPurchaseSum','sale'].every(k=>typeof context.totals?.[k]==='string'))throw Error('CRM_TG_CONTEXT_VERSION_01692E2E');}catch(e){if(current()){const code=e?.message==='CRM_TG_CONTEXT_VERSION_01692E2E'?'CRM_TG_CONTEXT_VERSION_01692E2E':'CRM_TG_CONTEXT_INVALID_01692E2E';footer.textContent=code==='CRM_TG_CONTEXT_VERSION_01692E2E'?'Версія Backend не підтримує нові дані повідомлення. Перевірте деплой Render 01692E2E.':'Не вдалося отримати перевірені дані замовлення. ['+code+']';diagnostic('error',code);}return;}
  if(!current())return;
  const {templates,financeAllowed,totals,destination}=context;
  const routeOk=!destination||destination.blocked!==true&&typeof destination.partner==='string'&&/^[a-f0-9]{64}$/.test(destination.proof||'');
- if(destination)dest.textContent=routeOk?'TEST — партнер: '+destination.partner:'TEST — чат партнера недоступний';
+ if(destination)dest.textContent=routeOk?(destination.partner?'TEST — партнер: '+destination.partner:'TEST — основна група'):'TEST — чат партнера недоступний';
  const orderData={...g.head,orderId:g.head.id,itemsList:g.rows.filter(r=>r.product).map(r=>[r.product,r.size,r.price&&r.price+' грн'].filter(Boolean).join(' — ')).join('\n')};
  // The selected AW's authorized, freshly read values are authoritative. No fallback to a
  // stale list, line price, today's catalog or guessed zero. Remove every legacy alias first.

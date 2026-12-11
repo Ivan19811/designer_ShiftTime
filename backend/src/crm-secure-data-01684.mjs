@@ -235,7 +235,7 @@ export function planTtnWrite01690(values,input){
  const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
  return {ttn,post,status,data};
 }
-export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,withWriteLock,env=process.env}={}){
+export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,deliverySettings,withIntegrationLock,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -262,11 +262,18 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
  const canArchiveOrder=(grants,target)=>canUpdateOrder(grants,target)&&env.CRM_TEST_ORDER_ARCHIVE_ENABLED_01692D2==='true';
  const canTrackNp=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.all_orders')&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet&&env.CRM_TEST_NP_TRACK_ENABLED_01692E==='true'&&!!str(env.NP_API_KEY).trim();
  const canWriteNp=(grants,target)=>canTrackNp(grants,target)&&canCreateOrder(grants,target)&&env.CRM_TEST_NP_STATUS_WRITE_ENABLED_01692E==='true';
- const canTelegram=(grants,target)=>canCreateOrder(grants,target)&&grants.permissions.includes('crm.page.messages')&&env.CRM_TEST_TELEGRAM_ENABLED_01692E==='true'&&telegramSettings01692E(env).configured;
+ const canTelegram=(grants,target,tgEnv=env)=>canCreateOrder(grants,target)&&grants.permissions.includes('crm.page.messages')&&tgEnv.CRM_TEST_TELEGRAM_ENABLED_01692E==='true'&&telegramSettings01692E(tgEnv).configured;
+ const effectiveTelegram=async storeId=>deliverySettings?await deliverySettings.effective(storeId):env;
+ const telegramAllowed=async(grants,target,storeId)=>{if(!canCreateOrder(grants,target)||!grants.permissions.includes('crm.page.messages'))return false;try{return canTelegram(grants,target,await effectiveTelegram(storeId));}catch{return false;}};
  const canManageTemplates=(grants,target)=>target==='test'&&grants.permissions.includes('crm.page.settings_template')&&!!templateStore;
  const canPreviewMessage=(grants,target)=>canReadContact(grants,target)&&grants.permissions.includes('crm.page.messages');
 
  return async function({session,storeId,origin,operation,method,body}){
+  if(operation==='delivery-settings'&&(method==='GET'||method==='POST')){
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(target!=='test'||grants.scopeRole!=='owner'||!deliverySettings)throw err('CRM_DELIVERY_SETTINGS_DENIED_01693B');};await check();
+   if(method==='GET'){const result=await deliverySettings.read(storeId);await check();return result;}
+   if(!withIntegrationLock)throw err('CRM_DELIVERY_LOCK_UNAVAILABLE_01693B',503);return withIntegrationLock(storeId,async()=>{await check();return deliverySettings.save(storeId,body,check);});
+  }
   if(['np-status','np-status-batch'].includes(operation)&&method==='POST'){
    const initial=await authorize(session,storeId,origin);if(!canTrackNp(initial.grants,initial.target))throw err('CRM_NP_TRACK_DENIED_01692E');const batch=operation==='np-status-batch';if(batch)trackingBatchInput01692E1(body);const input=batch?body:trackingInput01692E(body),apply=canWriteNp(initial.grants,initial.target);
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canTrackNp(grants,target)||apply&&!canWriteNp(grants,target))throw err('CRM_NP_TRACK_DENIED_01692E');};
@@ -290,10 +297,10 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
    const allowed=finance&&fresh.grants.permissions.includes('crm.page.finance_widget');
    const totals=Object.fromEntries(['forClient','totalPurchaseSum','sale'].map(k=>[k,allowed?str(heads[0][k]).trim():'']));
    let destination;
-   if(str(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693).trim()){
-    try{if(!canTelegram(fresh.grants,fresh.target))throw err('CRM_TG_DENIED_01692E');const order=await (readContactOrder||readers.test.readContactOrder)(group);destination=telegramDestination01693(env,{storeId,userId:session.userId},order,group);}
+   if(deliverySettings||str(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693).trim()){
+    try{const tgEnv=await effectiveTelegram(storeId);if(!canTelegram(fresh.grants,fresh.target,tgEnv))throw err('CRM_TG_DENIED_01692E');const order=await (readContactOrder||readers.test.readContactOrder)(group);destination=telegramDestination01693(tgEnv,{storeId,userId:session.userId},order,group);}
     catch(e){destination={blocked:true,reason:/^CRM_[A-Z0-9_]+$/.test(e?.message||'')?e.message:'CRM_TG_DESTINATION_UNAVAILABLE_01693'};}
-    const last=await authorize(session,storeId,origin);if(!canPreviewMessage(last.grants,last.target)||allowed&&!last.grants.permissions.includes('crm.page.finance_widget'))throw err('CRM_TG_DENIED_01692E');if(!canTelegram(last.grants,last.target))destination={blocked:true,reason:'CRM_TG_DENIED_01692E'};
+    const last=await authorize(session,storeId,origin);if(!canPreviewMessage(last.grants,last.target)||allowed&&!last.grants.permissions.includes('crm.page.finance_widget'))throw err('CRM_TG_DENIED_01692E');if(!await telegramAllowed(last.grants,last.target,storeId))destination={blocked:true,reason:'CRM_TG_DENIED_01692E'};
    }
    return {stage:'01692E',templates,messageContext:'01692E2E',orderGroup:group,financeAllowed:allowed,totals,...(destination?{destination}:{})};
   }
@@ -304,9 +311,10 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
    const result=await templateStore.save(storeId,body,actor,()=>telegramTemplates01692E(env),recheck);return {stage:'01692E1',...result};
   }
   if(operation==='telegram-send'&&method==='POST'){
-   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canTelegram(grants,target))throw err('CRM_TG_DENIED_01692E');};
-   await check();const input=telegramInput01692E(body);
-   return (telegramSend||telegramSend01692E)({input,identity:{storeId,userId:session.userId},env,recheck:check,verifyGroup:group=>(readContactOrder||readers.test.readContactOrder)(group),ledger:telegramLedger});
+   const send=async()=>{const {grants,target}=await authorize(session,storeId,origin);const tgEnv=await effectiveTelegram(storeId);if(!canTelegram(grants,target,tgEnv))throw err('CRM_TG_DENIED_01692E');
+    const check=async()=>{const fresh=await authorize(session,storeId,origin);if(!canTelegram(fresh.grants,fresh.target,tgEnv))throw err('CRM_TG_DENIED_01692E');};
+    await check();const input=telegramInput01692E(body);return (telegramSend||telegramSend01692E)({input,identity:{storeId,userId:session.userId},env:tgEnv,recheck:check,verifyGroup:group=>(readContactOrder||readers.test.readContactOrder)(group),ledger:telegramLedger});};
+   if(deliverySettings){if(!withIntegrationLock)throw err('CRM_DELIVERY_LOCK_UNAVAILABLE_01693B',503);return withIntegrationLock(storeId,send);}return send();
   }
   if(['archived-orders','order-archive-check','order-archive','order-archive-batch-check','order-archive-batch'].includes(operation)){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(!canArchiveOrder(grants,target))throw err('CRM_ARCHIVE_DENIED_01692D2');return grants;};
@@ -364,7 +372,7 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   if(method!=='GET')throw err('CRM_READ_ONLY_01684',405);
   if(!['permissions','orders'].includes(operation))throw err('CRM_DATA_ROUTE_NOT_FOUND_01684',404);
   const {grants,target}=await authorize(session,storeId,origin);
-  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target],canEditTtn:canWrite(grants,target),canReadOrderContact:canReadContact(grants,target),canEditOrderContact:canWriteContact(grants,target),canReadCatalog:canReadCatalog(grants,target),canEditUkrStatus:canWriteStatus(grants,target),canCreateOrder:canCreateOrder(grants,target),canUpdateOrder:canUpdateOrder(grants,target),canArchiveOrder:canArchiveOrder(grants,target),canTrackNp:canTrackNp(grants,target),canWriteNpStatus:canWriteNp(grants,target),canPreviewMessage:canPreviewMessage(grants,target),canSendTestTelegram:canTelegram(grants,target),canManageTemplates:canManageTemplates(grants,target),canWriteTemplates:canManageTemplates(grants,target)&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1==='true'};
+  if(operation==='permissions')return {...grants,stage:'01684',environment:target,source:sourceDiagnostics01685(env)[target],canEditTtn:canWrite(grants,target),canReadOrderContact:canReadContact(grants,target),canEditOrderContact:canWriteContact(grants,target),canReadCatalog:canReadCatalog(grants,target),canEditUkrStatus:canWriteStatus(grants,target),canCreateOrder:canCreateOrder(grants,target),canUpdateOrder:canUpdateOrder(grants,target),canArchiveOrder:canArchiveOrder(grants,target),canTrackNp:canTrackNp(grants,target),canWriteNpStatus:canWriteNp(grants,target),canPreviewMessage:canPreviewMessage(grants,target),canSendTestTelegram:await telegramAllowed(grants,target,storeId),canManageTemplates:canManageTemplates(grants,target),canWriteTemplates:canManageTemplates(grants,target)&&env.CRM_TEST_TEMPLATE_WRITE_ENABLED_01692E1==='true'};
   if(!sourceSettings01685(env,target).enabled)throw err('CRM_TEST_DATA_DISABLED_01684',503);
   if(!grants.permissions.includes('crm.page.all_orders'))throw err('CRM_ORDERS_READ_DENIED_01684');
   if(sourceDiagnostics01685(env).sameSheet)throw err('CRM_SOURCE_COLLISION_01685',503);

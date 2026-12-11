@@ -662,7 +662,7 @@ function bind() {
     }catch(e){if(current())notice('Імпорт не виконано: '+e.message);}finally{file.value='';}};
     syncControls();
     if(!writable)notice('TEST: редагування шаблонів вимкнено.');
-    else notice(importAllowed?'Шаблони завантажено з сервера.':'Можна змінювати та видаляти лише власні шаблони.');
+    else notice(importAllowed?'':'Можна змінювати та видаляти лише власні шаблони.');
     requestAnimationFrame(()=>{if(!signal.aborted&&current())initSplit3();});renderActionSettings();
     signal.addEventListener('abort',()=>{state={templates:[],activeId:null,activeActionIdx:null,keys:[]};},{once:true});
   }

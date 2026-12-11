@@ -12,7 +12,7 @@ export function startCrmPermissionEvents01690A(onEvent){
    if(!res.ok||!res.body||!res.headers.get('content-type')?.includes('text/event-stream'))throw new Error('HTTP_'+res.status);
    reader=res.body.getReader();const decoder=new TextDecoder();let pending='';
    while(valid()){const {done,value}=await reader.read();if(done)break;arm();pending+=decoder.decode(value,{stream:true});if(pending.length>65536)throw new Error('CRM_EVENT_STREAM_INVALID_01690A');let i;
-    while((i=pending.indexOf('\n\n'))>=0){const frame=pending.slice(0,i);pending=pending.slice(i+2);const event=frame.split('\n').find(x=>x.startsWith('event: '))?.slice(7);if(valid()&&(event==='ready'||event==='permissions.changed')){attempt=0;logCrm01587('crm.permissions.event',{status:event});onEvent(event);}}
+    while((i=pending.indexOf('\n\n'))>=0){const frame=pending.slice(0,i);pending=pending.slice(i+2);const event=frame.split('\n').find(x=>x.startsWith('event: '))?.slice(7);if(valid()&&(['ready','permissions.changed','delivery.changed','orders.changed','tracking.changed'].includes(event))){attempt=0;logCrm01587('crm.permissions.event',{status:event});onEvent(event);}}
    }
   }catch(e){if(valid())logCrm01587('crm.events.disconnect',{reason:crmLogErrorCode01587(e)});}
   finally{clearTimeout(watchdog);connection.abort();try{await reader?.cancel();}catch{}}

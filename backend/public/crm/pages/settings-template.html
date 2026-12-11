@@ -1,42 +1,35 @@
 <!-- pages/settings-template.html -->
 <section id="template-settings" class="p-4 space-y-4">
-  <h2 class="text-2xl font-bold">Налаштування шаблонів</h2>
-
-  <!-- Toolbar -->
-  <div class="flex flex-wrap items-center gap-2">
-    <button id="tpl-new" class="px-3 py-1 rounded bg-blue-600 text-white">+ Новий шаблон</button>
-    <button id="tpl-save" class="px-3 py-1 rounded bg-emerald-600 text-white">💾 Зберегти</button>
-    <button id="tpl-delete" class="px-3 py-1 rounded bg-rose-600 text-white">🗑️ Видалити</button>
-
-    <label class="px-2 py-1 rounded border">Імпорт JSON <input type="file" id="tpl-import" accept=".json,application/json" class="text-sm"></label>
-    <span id="tpl-server-status" role="status" class="text-sm"></span>
-    <div class="ml-4 flex items-center gap-2">
-      <label class="text-sm">Поле:</label>
-      <select id="tpl-insert-key" class="border rounded px-2 py-1 text-sm"></select>
-      <button id="tpl-insert-key-btn" class="px-2 py-1 rounded border">Вставити {{ключ}}</button>
-    </div>
-
-    <div id="tpl-toolbar">
-    
-      <!--   <select id="tpl-insert-key"></select>поруч із селектом "Вставити {{ключ}}" -->
-      <span id="logic-tools-slot"></span>
-      
-    </div>
-
-
-
-
-    <button id="tpl-emoji" class="px-2 py-1 rounded border">🙂 Емодзі</button>
-    <button id="tpl-add-action" class="px-2 py-1 rounded border">➕ Додати дію (кнопку)</button>
-    <button id="tpl-json-open" class="px-2 py-1 rounded border">🧩 Тестові дані (JSON)</button>
-
-    <!-- Попап емодзі -->
-    <div id="tpl-emoji-pop" class="hidden absolute z-10 bg-white border rounded shadow p-2 text-xl">
-      <button class="emoji">✨</button><button class="emoji">✅</button><button class="emoji">📦</button>
-      <button class="emoji">🚚</button><button class="emoji">💬</button><button class="emoji">📞</button>
-      <button class="emoji">🏷️</button><button class="emoji">🧾</button>
-    </div>
+  <div class="tpl-page-heading">
+    <h2>Налаштування шаблонів</h2>
+    <label class="tpl-import-label" for="tpl-import">Імпорт JSON
+      <input type="file" id="tpl-import" accept=".json,application/json">
+    </label>
   </div>
+
+  <!-- Toolbar: original order, independent of status and import controls -->
+  <div id="tpl-toolbar" class="tpl-main-toolbar">
+    <button type="button" id="tpl-new" class="tpl-primary">+ Новий шаблон</button>
+    <button type="button" id="tpl-save" class="tpl-save">💾 Зберегти</button>
+    <button type="button" id="tpl-delete" class="tpl-delete">🗑️ Видалити</button>
+    <div class="tpl-field-picker">
+      <label for="tpl-insert-key">Поле:</label>
+      <select id="tpl-insert-key"></select>
+    </div>
+    <button type="button" id="tpl-insert-key-btn">Вставити {{ключ}}</button>
+    <span id="logic-tools-slot"></span>
+    <div class="tpl-emoji-wrap">
+      <button type="button" id="tpl-emoji">🙂 Емодзі</button>
+      <div id="tpl-emoji-pop" class="hidden absolute z-10 bg-white border rounded shadow p-2 text-xl">
+        <button class="emoji">✨</button><button class="emoji">✅</button><button class="emoji">📦</button>
+        <button class="emoji">🚚</button><button class="emoji">💬</button><button class="emoji">📞</button>
+        <button class="emoji">🏷️</button><button class="emoji">🧾</button>
+      </div>
+    </div>
+    <button type="button" id="tpl-add-action">➕ Додати дію (кнопку)</button>
+    <button type="button" id="tpl-json-open">🧩 Тестові дані (JSON)</button>
+  </div>
+  <div id="tpl-server-status" role="status" aria-live="polite" class="tpl-server-notice"></div>
 
   <!-- СТИЛІ ТІЛЬКИ ДЛЯ ЦІЄЇ СТОРІНКИ -->
   <style>

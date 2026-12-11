@@ -1,7 +1,8 @@
+import {createDeliverySettings01693B} from './crm-delivery-settings-01693b.mjs';
 import {createTemplateStore01692E1} from './crm-template-store-01692e1.mjs';
 import {createTelegramLedger01692E} from './crm-telegram-ledger-01692e.mjs';
 import {readCrmSessionTarget01685} from './crm-session-environment-01685.mjs';
-import {autoNpSettings01693,createAutoNpCycle01693,startAutoNp01693} from './crm-delivery-scheduler-01693.mjs';
+import {autoNpSettings01693,createAutoNpCycle01693,createPersistentNp01693B,startPersistentNp01693B} from './crm-delivery-scheduler-01693.mjs';
 import {makeSheetsReader01684,createCrmSecureData01684} from './crm-secure-data-01684.mjs';
 import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
@@ -171,7 +172,10 @@ async function crmStatic01581(req,res,parts){
   if(!types[ext])return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});
   try{const data=await readFile(new URL('../public/crm/'+target,import.meta.url));res.writeHead(200,{'content-type':types[ext],'cache-control':ext==='.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-length':data.length});return req.method==='HEAD'?res.end():res.end(data);}catch(e){if(e.code==='ENOENT'||e.code==='EISDIR')return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});throw e;}
 }
-const secureCrmData01684=createCrmSecureData01684({templateStore:createTemplateStore01692E1({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),telegramLedger:createTelegramLedger01692E({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),withWriteLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{await c.query("SELECT pg_advisory_xact_lock(1690, 1)");return fn();}),sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
+const deliveryDb01693B={query:(...args)=>pool.query(...args)};
+const notifyDelivery01693B=async(storeId,event)=>{try{await pool.query('SELECT pg_notify($1,$2)',['st_crm_permissions_01690a',JSON.stringify({storeId,event})]);}catch{console.warn('[CRM DELIVERY 01693B] notification unavailable');}};
+const deliverySettings01693B=createDeliverySettings01693B(deliveryDb01693B,{notify:notifyDelivery01693B});
+const secureCrmData01684=createCrmSecureData01684({deliverySettings:deliverySettings01693B,withIntegrationLock:async(storeId,fn)=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1693, hashtext($1)) AS acquired',[storeId]);if(!r.rows[0]?.acquired)throw Object.assign(Error('CRM_DELIVERY_BUSY_01693B'),{statusCode:409});return fn();}),templateStore:createTemplateStore01692E1({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),telegramLedger:createTelegramLedger01692E({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),withWriteLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{await c.query("SELECT pg_advisory_xact_lock(1690, 1)");return fn();}),sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
 const crmPermissionEvents01690A=createCrmPermissionEvents01690A({connect:()=>{if(config.databasePoolMax<2)throw Object.assign(new Error('CRM_EVENT_STREAM_POOL_LIMIT_01690A'),{statusCode:503});return pool.connect();}});
 async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOrigin);if(req.method==='OPTIONS')return sendNoContent(res,204);res.setHeader('x-st-request-id',rid);const p=pathParts(req.url);
   if(p[0]==='crm'){if(p.length===1&&new URL(req.url,'http://localhost').pathname==='/crm')return ssoRedirect01581(res,'/crm/');return crmStatic01581(req,res,p);}
@@ -451,7 +455,7 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(p[2]==='crm-data'&&p.length===4){
     res.setHeader('cache-control','private, no-store');
     if(p[3]==='events'&&req.method==='GET'){const storeId=String(req.headers['x-st-store-id']||''),origin=String(req.headers.origin||'');return crmPermissionEvents01690A.open(res,{session,storeId,authorize:()=>secureCrmData01684({session,storeId,origin,operation:'permissions',method:'GET'})});}
-    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='template-settings'&&req.method==='POST'?await readJson(req,{limit:2000000}):['order-create','order-update'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:262144}):['ttn','ukr-status','order-archive','np-status'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:2048}):['telegram-send','np-status-batch','order-archive-batch-check','order-archive-batch'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:32768}):p[3]==='order-contact'&&req.method==='POST'?await readJson(req,{limit:16384}):p[3]==='order-contact'&&req.method==='GET'?{orderGroup:new URL(req.url,'http://localhost').searchParams.get('orderGroup')}:['directory','order-archive-check','message-templates'].includes(p[3])&&req.method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):undefined});
+    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='template-settings'&&req.method==='POST'?await readJson(req,{limit:2000000}):['order-create','order-update'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:262144}):['ttn','ukr-status','order-archive','np-status'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:2048}):['delivery-settings','telegram-send','np-status-batch','order-archive-batch-check','order-archive-batch'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:32768}):p[3]==='order-contact'&&req.method==='POST'?await readJson(req,{limit:16384}):p[3]==='order-contact'&&req.method==='GET'?{orderGroup:new URL(req.url,'http://localhost').searchParams.get('orderGroup')}:['directory','order-archive-check','message-templates'].includes(p[3])&&req.method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):undefined});
     return sendJson(res,200,data,{'cache-control':'private, no-store'});
   }
   if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-session'&&p.length===4)return sendJson(res,200,await restoreCrmSession01682(session,req.headers['x-st-store-id'],new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
@@ -1315,14 +1319,20 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   return sendJson(res,404,{error:'Not found',requestId:rid});
 }
 const server=http.createServer((req,res)=>{const rid=requestId(req);res.setHeader('x-st-request-id',rid);attachHttpTrafficMeter01194(req,res);runTrafficContext01201({requestId:rid,method:req.method,pathname:new URL(req.url||'/','http://localhost').pathname},()=>route(req,res,rid)).catch(err=>{console.error(`[${config.stage}]`,err);if(!res.headersSent){applyCors(req,res,config.corsOrigin);sendJson(res,err.statusCode||500,{error:err.message||'Internal Server Error',...(Number.isInteger(err.upstreamStatus)&&err.upstreamStatus>=0&&err.upstreamStatus<=599?{upstreamStatus:err.upstreamStatus,upstreamReason:/^[A-Z_]{1,50}$/.test(err.upstreamReason||'')?err.upstreamReason:'UNKNOWN'}:{}),stage:config.stage,requestId:res.getHeader('x-st-request-id')||rid,...(err.statusCode===403&&/^ST_ACCESS_ACTION_DENIED_01600$/.test(String(err.code||err.message||''))?{requiredPermission:String(err.permission||''),accessDenialReason:String(err.denialReason||'missing-effective-permission')}:{})});}else res.end();});});
+let stopCrmNp01693B=()=>{};
 function startCrmAutoNp01693(){
-  if(!autoNpSettings01693(process.env).enabled){if(process.env.CRM_TEST_NP_AUTO_ENABLED_01693==='true')console.warn('[CRM NP AUTO 01693] configuration incomplete; disabled');return;}
-  const reader=makeSheetsReader01684({target:'test'});
+  const base=autoNpSettings01693(process.env);if(!base.enabled){if(process.env.CRM_TEST_NP_AUTO_ENABLED_01693==='true')console.warn('[CRM NP AUTO 01693] configuration incomplete; disabled');return;}
+  const reader=makeSheetsReader01684({target:'test'}),ids=[base.storeId,base.sheetId];
   const report=data=>console.log('[CRM NP AUTO 01693]',JSON.stringify(data));
-  const run=createAutoNpCycle01693({readOrders:reader,trackBatch:reader.trackNp,report,tryLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{
-    const r=await c.query('SELECT pg_try_advisory_xact_lock(1690, 1) AS acquired');if(!r.rows[0]?.acquired)return null;return fn();
-  })});
-  startAutoNp01693({run,report});
+  const getSettings=()=>deliverySettings01693B.npSettings(base.storeId);
+  const run=createAutoNpCycle01693({readOrders:reader,trackBatch:reader.trackNp,getSettings,detailed:true,
+   getCursor:async()=> (await pool.query('SELECT cursor_group FROM platform_crm_np_schedule_01693b WHERE store_id=$1 AND sheet_id=$2',ids)).rows[0]?.cursor_group||'',
+   saveCursor:async cursor=>pool.query('UPDATE platform_crm_np_schedule_01693b SET cursor_group=$3 WHERE store_id=$1 AND sheet_id=$2',[...ids,cursor]),
+   tryLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1690, 1) AS acquired');if(!r.rows[0]?.acquired)return null;return fn();})});
+  const tick=createPersistentNp01693B({getSettings,run,db:deliveryDb01693B,report,onComplete:result=>notifyDelivery01693B(base.storeId,result.changed?'orders.changed':'tracking.changed'),withScheduleLock:async(storeId,fn)=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1694, hashtext($1)) AS acquired',[storeId]);if(!r.rows[0]?.acquired)return null;return fn();})});
+  // Scheduler + Sheets write lock + one normal DB query, plus the existing SSE listener.
+  if(config.databasePoolMax<4){report({status:'disabled',reason:'CRM_NP_POOL_LIMIT_01693B'});return;}
+  report({status:'enabled',intervalMinutes:base.intervalMs/60000,persistent:true});stopCrmNp01693B=startPersistentNp01693B({tick,report});
 }
 server.listen(config.port,config.host,()=>{startCrmAutoNp01693();console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopCrmNp01693B();stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});

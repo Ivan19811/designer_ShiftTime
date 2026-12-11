@@ -70,3 +70,6 @@ export async function readTemplateSettings01692E1(signal){return templateOwnersh
 export async function saveTemplateSettings01692E1(body){return templateOwnershipResponse01692E2F(await deliveryRequest01692E('template-settings',body,undefined,'01692E1'));}
 
 export async function trackNpBatch01692E1(body){const d=await deliveryRequest01692E('np-status-batch',body,undefined,'01692E1');if(d.ok!==true||!Array.isArray(d.results)||d.results.length!==body.items.length)throw Error('CRM_NP_BATCH_RESPONSE_INVALID_01692E1');return d;}
+
+export const readDeliverySettings01693B=signal=>deliveryRequest01692E('delivery-settings',null,signal,'01693B');
+export const saveDeliverySettings01693B=(body,signal)=>deliveryRequest01692E('delivery-settings',body,signal,'01693B');

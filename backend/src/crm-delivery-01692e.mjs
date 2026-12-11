@@ -47,10 +47,10 @@ export function telegramPartnerChat01693(env,identity,order){
  return route.chatId;
 }
 export function telegramDestination01693(env,identity,order,group){
- if(!s(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693))return null;
- const chatId=telegramPartnerChat01693(env,identity,order),partner=s(order.customer.partner),{token,configured}=telegramSettings01692E(env);
+ if(!s(env.CRM_TEST_TELEGRAM_PARTNER_CHATS_JSON_01693)&&env.CRM_TG_DESTINATION_PROOF_01693B===undefined)return null;
+ const chatId=telegramPartnerChat01693(env,identity,order),partner=s(order?.customer?.partner),{token,configured}=telegramSettings01692E(env);
  if(!configured)throw err('CRM_TG_NOT_CONFIGURED_01692E',503);
- const proof=createHmac('sha256',token).update(JSON.stringify([identity.storeId,identity.userId,group,partner,chatId])).digest('hex');
+ const proof=createHmac('sha256',token).update(JSON.stringify([identity.storeId,identity.userId,group,partner,chatId,...(env.CRM_TG_DESTINATION_PROOF_01693B===undefined?[]:[env.CRM_TG_DESTINATION_PROOF_01693B])])).digest('hex');
  return {partner,proof};
 }
 export function telegramTemplates01692E(env){

@@ -322,5 +322,5 @@ export function initAllOrders(root,rows,{writeTtn=null,writeUkrStatus=null,reloa
  function restoreScroll(s){if(!s)return;body.scrollTop=s.top||0;body.scrollLeft=s.left||0;if(box){box.scrollTop=s.boxTop||0;box.scrollLeft=s.boxLeft||0;}root.scrollTop=s.rootTop||0;}
  function snapshot(){return {search:search.value,manager:manager.snapshot(),statuses:statuses.snapshot(),opened:[...opened],top:body.scrollTop,left:body.scrollLeft,boxTop:box?.scrollTop,boxLeft:box?.scrollLeft,rootTop:root.scrollTop};}
  restoreScroll(state);
- return {snapshot,updateRows(next){const saved=snapshot();groups=groupOrders(next);draw();restoreScroll(saved);}};
+ return {snapshot,isBusy:()=>writing||!!root.querySelector('#ukr-post-status-modal'),updateRows(next){const saved=snapshot();groups=groupOrders(next);draw();restoreScroll(saved);}};
 }
