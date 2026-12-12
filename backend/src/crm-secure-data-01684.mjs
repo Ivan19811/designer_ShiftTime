@@ -4,7 +4,7 @@ import {validateUpdate01692D1,updateIdentity01692D1,planUpdate01692D1,canUpdateG
 import {validateCreate01692D,createIdentity01692D,existingCreation01692D,planCreate01692D,creationBatch01692D} from './crm-order-create-01692d.mjs';
 // 01685: fixed server-side sources, isolated credentials and session-bound environments.
 import {hubDirectory01543} from './shipping-hub-01543.mjs';
-import {validateNovaPoshtaQuery01542} from './nova-poshta-directory-01542.mjs';
+import {validateNovaPoshtaQuery01542,novaPoshtaSenderDirectory01694A} from './nova-poshta-directory-01542.mjs';
 import {createSign} from 'node:crypto';
 import {planUkrStatus01692} from './crm-ukr-status-01692.mjs';
 import {projectCatalog01692} from './crm-catalog-01692.mjs';
@@ -235,7 +235,7 @@ export function planTtnWrite01690(values,input){
  const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
  return {ttn,post,status,data};
 }
-export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,deliverySettings,withIntegrationLock,withWriteLock,env=process.env}={}){
+export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,deliverySettings,readNpSenderDirectory,withIntegrationLock,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -269,6 +269,10 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
  const canPreviewMessage=(grants,target)=>canReadContact(grants,target)&&grants.permissions.includes('crm.page.messages');
 
  return async function({session,storeId,origin,operation,method,body}){
+  if(operation==='np-sender-directory'&&method==='POST'){
+   const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(target!=='test'||grants.scopeRole!=='owner'||!grants.permissions.includes('crm.page.settings')||storeId!==str(env.CRM_ALLOWED_STORE_ID_01683).trim()||!str(env.NP_API_KEY).trim())throw err('CRM_NP_SENDER_LOOKUP_DENIED_01694A');};await check();
+   const result=await (readNpSenderDirectory||novaPoshtaSenderDirectory01694A)(body?.kind,body?.value,{clientId:storeId+':'+session.userId,key:env.NP_API_KEY});await check();return {stage:'01694A',items:result.items};
+  }
   if(operation==='delivery-settings'&&(method==='GET'||method==='POST')){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(target!=='test'||grants.scopeRole!=='owner'||!deliverySettings)throw err('CRM_DELIVERY_SETTINGS_DENIED_01693B');};await check();
    if(method==='GET'){const result=await deliverySettings.read(storeId);await check();return result;}

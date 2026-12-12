@@ -70,3 +70,19 @@ export async function novaPoshtaTrackingBatch01692E1(documents,options={}){
  if(!Array.isArray(documents)||!documents.length||documents.length>20||documents.some(d=>!/^\d{14}$/.test(d.ttn)||d.phone&&!/^380\d{9}$/.test(d.phone)))throw fail('CRM_NP_BATCH_INVALID_01692E1');
  return request('TrackingDocument','getStatusDocuments',{Documents:documents.map(d=>({DocumentNumber:d.ttn,Phone:d.phone}))},options);
 }
+
+// 01694A: read-only owner sender directory, using the same carrier transport.
+const senderRef01694A=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function senderItem01694A(x){const ref=clean(x?.Ref).toLowerCase(),name=clean(x?.Description)||[x?.LastName,x?.FirstName,x?.MiddleName].map(clean).filter(Boolean).join(' ');return senderRef01694A.test(ref)&&name?{ref,name:name.slice(0,240)}:null;}
+export async function novaPoshtaSenderDirectory01694A(kind,value,{clientId,fetchImpl=globalThis.fetch,key=process.env.NP_API_KEY}={}){
+ assertNovaPoshtaRateLimit01542('crm-sender:'+clean(clientId));
+ const opts={fetchImpl,key};
+ if(kind==='cities'||kind==='warehouses')return novaPoshtaDirectory01542(kind,value,opts);
+ if(kind!=='senders'&&kind!=='contacts')throw fail('CRM_NP_SENDER_LOOKUP_INVALID_01694A');
+ if(kind==='contacts'&&!senderRef01694A.test(clean(value)))throw fail('CRM_NP_SENDER_LOOKUP_INVALID_01694A');
+ const senders=(await request('Counterparty','getCounterparties',{CounterpartyProperty:'Sender',Page:'1',Limit:'100'},opts)).map(senderItem01694A).filter(Boolean).slice(0,100);
+ if(kind==='senders')return {items:senders};
+ const ref=clean(value).toLowerCase();if(!senders.some(x=>x.ref===ref))throw fail('CRM_NP_SENDER_NOT_FOUND_01694A',404);
+ const items=(await request('Counterparty','getCounterpartyContactPersons',{Ref:ref,Page:'1'},opts)).map(x=>{const item=senderItem01694A(x);if(!item)return null;let phone=clean(x.Phones||x.Phone).replace(/[^\d]/g,'');if(/^0\d{9}$/.test(phone))phone='38'+phone;return {...item,phone:/^380\d{9}$/.test(phone)?phone:''};}).filter(Boolean).slice(0,100);
+ return {items};
+}

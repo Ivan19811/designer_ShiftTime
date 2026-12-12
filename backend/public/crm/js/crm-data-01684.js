@@ -73,3 +73,5 @@ export async function trackNpBatch01692E1(body){const d=await deliveryRequest016
 
 export const readDeliverySettings01693B=signal=>deliveryRequest01692E('delivery-settings',null,signal,'01693B');
 export const saveDeliverySettings01693B=(body,signal)=>deliveryRequest01692E('delivery-settings',body,signal,'01693B');
+
+export const readNpSenderDirectory01694A=async(kind,value,signal)=>{const d=await deliveryRequest01692E('np-sender-directory',{kind,value},signal,'01694A');if(!Array.isArray(d.items))throw Error('CRM_NP_SENDER_LOOKUP_INVALID_01694A');return d.items;};

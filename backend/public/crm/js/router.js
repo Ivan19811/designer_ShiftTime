@@ -1,5 +1,5 @@
 import {mountDeliverySettings01693B} from './crm-delivery-settings-01693b.js';
-import {readDeliverySettings01693B,saveDeliverySettings01693B} from './crm-data-01684.js';
+import {readDeliverySettings01693B,saveDeliverySettings01693B,readNpSenderDirectory01694A} from './crm-data-01684.js';
 // 01690A: route loads are separate from permission invalidations and writes.
 import {fetchCrmAccess01677,canOpen01677,renderMenu01677,canonicalPage01677} from './crm-access-01677.js';
 import {getCurrentUser,getCrmAuthToken01581} from '../widgets/admin/auth.js';
@@ -40,7 +40,7 @@ export async function loadPage(name=route(),knownPolicy=undefined){
  if(page==='nova-poshta'){const token=getCrmAuthToken01581();const current=()=>seq===sequence&&!ctrl.signal.aborted&&token===getCrmAuthToken01581();try{await mountContactForm01691(target,{group:editGroup,policy,signal:ctrl.signal,isCurrent:current,back:()=>{editGroup=null;location.hash='all-orders';}});}catch(e){if(current()){clear('Не вдалося відкрити замовлення. ['+e.message+']');badge('Дані недоступні');}}return;}
  if(page==='settings'&&policy.scopeRole==='owner'){
   const token=getCrmAuthToken01581(),current=()=>seq===sequence&&!ctrl.signal.aborted&&token===getCrmAuthToken01581();
-  const panel=await mountDeliverySettings01693B(target,{load:()=>readDeliverySettings01693B(ctrl.signal),save:body=>saveDeliverySettings01693B(body,ctrl.signal),signal:ctrl.signal,isCurrent:current});if(current())deliveryPanel=panel;return;
+  const panel=await mountDeliverySettings01693B(target,{load:()=>readDeliverySettings01693B(ctrl.signal),save:body=>saveDeliverySettings01693B(body,ctrl.signal),lookup:(kind,value)=>readNpSenderDirectory01694A(kind,value,ctrl.signal),signal:ctrl.signal,isCurrent:current});if(current())deliveryPanel=panel;return;
  }
  if(page==='settings-template'){
   if(!policy.canManageTemplates){target.textContent='Немає доступу до шаблонів.';return;}
