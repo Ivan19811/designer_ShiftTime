@@ -75,3 +75,7 @@ export const readDeliverySettings01693B=signal=>deliveryRequest01692E('delivery-
 export const saveDeliverySettings01693B=(body,signal)=>deliveryRequest01692E('delivery-settings',body,signal,'01693B');
 
 export const readNpSenderDirectory01694A=async(kind,value,signal)=>{const d=await deliveryRequest01692E('np-sender-directory',{kind,value},signal,'01694A');if(!Array.isArray(d.items))throw Error('CRM_NP_SENDER_LOOKUP_INVALID_01694A');return d.items;};
+
+export async function readWebsiteOrders01694A3(offset,signal){const d=await deliveryRequest01692E('website-orders?'+new URLSearchParams({offset}),null,signal,'01694A3');if(d.readOnly!==true||typeof d.enabled!=='boolean'||!Array.isArray(d.items)||!Number.isInteger(d.total)||!Number.isInteger(d.offset)||!Number.isInteger(d.limit))throw Error('CRM_WEBSITE_ORDERS_INVALID_01694A3');return d;}
+
+export async function saveWebsiteShipment01694A4(body,signal){const d=await deliveryRequest01692E('website-orders',body,signal,'01694A4');if(d.ok!==true||d.order?.orderId!==body.orderId)throw Error('CRM_SHIPMENT_RESPONSE_INVALID_01694A4');return d.order;}

@@ -25,11 +25,12 @@ function resolveSpec(item,products,variants,specs){
   const data=v||fallback||{};
   const weight=cm(data.weightKg),dims=['lengthCm','widthCm','heightCm'].map(k=>cm(data[k]));
   const configured=sane(weight,1000)&&dims.every(n=>sane(n,300));
-  return {weightKg:configured?Math.round(weight*1000)/1000:null,dimensions:configured?dims:null,
+  return {weightKg:sane(weight,1000)?Math.round(weight*1000)/1000:null,dimensions:dims.map(n=>sane(n,300)?n:null),
     configured,locked:Boolean(data.separatePackage),calculateDelivery:data.calculateDelivery===true || (!v&&fallback?.shippingRequired!==false),
     service:str(item.componentKind)==='service'||str(product.catalogRole01472)==='service'||fallback?.shippingRequired===false};
 }
-const fits=(small,large)=>!small||!large||[...small].sort((a,b)=>a-b).every((n,i)=>n<=[...large].sort((a,b)=>a-b)[i]);
+const completeDims=d=>Array.isArray(d)&&d.length===3&&d.every(n=>sane(n,300));
+const fits=(small,large)=>!completeDims(small)||!completeDims(large)||[...small].sort((a,b)=>a-b).every((n,i)=>n<=[...large].sort((a,b)=>a-b)[i]);
 export function buildPackingPlan01548(items,catalog,moves=[]){
   if(!arr(items).length||items.length>150||!arr(moves).every(m=>m&&typeof m==='object')||arr(moves).length>250)throw fail('NP_PACKING_CART_INVALID_01548',400);
   const products=new Map(arr(catalog.products).map(x=>[str(x.id),x]));
@@ -47,7 +48,7 @@ export function buildPackingPlan01548(items,catalog,moves=[]){
     if(!spec.calculateDelivery)warnings.add('NP_PARCEL_CARRIER_PRICE_01547');
     for(let i=1;i<=q;i++){
       const unit={unitKey:ukey(str(item.id),i),itemId:str(item.id),title:str(item.title).slice(0,160),variantName:str(item.variantName).slice(0,100),weightKg:spec.weightKg,dimensions:spec.dimensions,locked:spec.locked,calculateDelivery:spec.calculateDelivery,bundleId:str(item.bundleId)};
-      if(kind==='main'||spec.locked){packages.push({id:unit.unitKey,main:unit,accessories:[],weightKg:spec.weightKg,dimensions:spec.dimensions,locked:spec.locked,standaloneAccessory:kind==='accessory'});}
+      if(kind==='main'||spec.locked){packages.push({id:unit.unitKey,main:unit,accessories:[],weightKg:spec.weightKg,dimensions:spec.dimensions,separatePackage:spec.locked,locked:kind==='accessory',standaloneAccessory:kind==='accessory'});}
       else accessories.push({...unit,parentItemId:str(item.parentItemId)});
     }
   }
@@ -62,6 +63,7 @@ export function buildPackingPlan01548(items,catalog,moves=[]){
   const unassigned=[];
   for(const item of accessories){
     const ownBundle=packages.filter(p=>p.main.bundleId===item.bundleId&&!p.locked&&!p.standaloneAccessory);
+    // A separately packed main is an anchor, not a ban on compatible accessories.
     // Canonical parent chain determines default group; explicit moves change only placement.
     let parent=str(item.parentItemId),root='';const seen=new Set();
     while(parent&&!seen.has(parent)){seen.add(parent);const record=byLine.get(parent);if(!record)break;if(str(record.item.componentKind)==='main'){root=parent;break;}parent=str(record.item.parentItemId);}
@@ -98,7 +100,7 @@ export function buildPackingPlan01548(items,catalog,moves=[]){
 export function packingFingerprint01548(items,output){
   const identity=[...items].map(i=>[str(i.id),str(i.productId),str(i.variantId),str(i.componentKind),str(i.bundleId),str(i.parentItemId),Number(i.quantity),Number(i.unitPrice),Number(i.lineTotal),str(i.status)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
   const parcelUnits=[...output.packages.map(p=>p.main),...output.packages.flatMap(p=>p.accessories),...output.unassigned].map(i=>[i.unitKey,i.weightKg,i.dimensions,i.locked,i.calculateDelivery]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
-  return createHash('sha256').update(JSON.stringify({identity,parcelUnits})).digest('hex');
+  return createHash('sha256').update(JSON.stringify({packingRule:'01694A2',identity,parcelUnits})).digest('hex');
 }
 export async function previewCartPacking01548(scope,input,{cartView,parcelView}={}){
   if(!scope?.storeId)throw fail('NP_PACKING_SCOPE_REQUIRED_01548',403);

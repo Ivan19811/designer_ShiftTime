@@ -1,3 +1,4 @@
+import {listProductionOrders01566,updateCrmPackingOrder01694A4} from './orders-production-01566.mjs';
 import {trackNp01692E,trackNpBatch01692E1,trackingBatchInput01692E1,telegramSettings01692E,telegramTemplates01692E,telegramSend01692E,telegramInput01692E,telegramDestination01693,trackingInput01692E} from './crm-delivery-01692e.mjs';
 import {archiveVersion01692E2C,validateArchive01692D2,archiveIdentity01692D2,archiveSchema01692D2,archiveSnapshot01692D2,planArchive01692D2,validateArchiveBatch01692E2,checkArchiveBatch01692E2,planArchiveBatch01692E2} from './crm-order-archive-01692d2.mjs';
 import {validateUpdate01692D1,updateIdentity01692D1,planUpdate01692D1,canUpdateGroup01692D1} from './crm-order-update-01692d1.mjs';
@@ -235,7 +236,7 @@ export function planTtnWrite01690(values,input){
  const data=[{range:`'Замовлення'!AN${n}:AP${n}`,values:[[ttn,post,status]]},...matches.slice(1).map(x=>({range:`'Замовлення'!AN${x.n}:AP${x.n}`,values:[['','','']]}))];
  return {ttn,post,status,data};
 }
-export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,deliverySettings,readNpSenderDirectory,withIntegrationLock,withWriteLock,env=process.env}={}){
+export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,sessionTarget,writeTtn,readContactOrder,writeContactOrder,writeUkrStatus,readDirectory,createOrder,updateOrder,readArchive,checkArchive,moveArchive,trackNp,trackNpBatch,telegramSend,telegramLedger,templateStore,deliverySettings,readNpSenderDirectory,readWebsiteOrders,updateWebsiteShipment,withIntegrationLock,withWriteLock,env=process.env}={}){
  if(typeof restore!=='function'||typeof policy!=='function'||typeof sessionTarget!=='function')throw new Error('CRM secure data dependencies required');
  const readers={test:makeSheetsReader01684({env,target:'test'}),production:makeSheetsReader01684({env,target:'production'})};
  async function authorize(session,storeId,origin){
@@ -249,7 +250,7 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
   const grants=await policy(scope,session.userId);
   if(grants?.storeId!==storeId||grants?.userId!==session.userId||grants?.accountId!==scope.accountId||grants?.scopeRole!==scope.role||!Array.isArray(grants.permissions))throw err('CRM_SCOPE_MISMATCH_01684');
   if(!grants.permissions.includes('crm.page.enter'))throw err('CRM_ENTRY_DENIED_01684');
-  return {grants,target};
+  return {grants,target,scope};
  }
  const writeEnabled=()=>env.CRM_TEST_TTN_WRITE_ENABLED_01690==='true';
  const canWrite=(grants,target)=>target==='test'&&grants.scopeRole==='owner'&&grants.permissions.includes('crm.page.all_orders')&&writeEnabled()&&sourceSettings01685(env,target).enabled&&!sourceDiagnostics01685(env).sameSheet;
@@ -269,6 +270,21 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
  const canPreviewMessage=(grants,target)=>canReadContact(grants,target)&&grants.permissions.includes('crm.page.messages');
 
  return async function({session,storeId,origin,operation,method,body}){
+  if(operation==='website-orders'&&['GET','POST'].includes(method)){
+   const check=async()=>{const {grants,target,scope}=await authorize(session,storeId,origin);if(target!=='test'||grants.scopeRole!=='owner'||!grants.permissions.includes('crm.page.all_orders')||storeId!==str(env.CRM_ALLOWED_STORE_ID_01683).trim())throw err('CRM_WEBSITE_ORDERS_DENIED_01694A3');return scope;};
+   const scope=await check();
+   const siteIds=[...new Set(str(env.CRM_TEST_WEBSITE_SITE_IDS_01694A3).split(',').map(x=>x.trim()).filter(Boolean))];
+   if(!siteIds.length){if(method==='POST')throw err('CRM_WEBSITE_ORDERS_DENIED_01694A3');return {stage:'01694A3',enabled:false,items:[],total:0,offset:0,limit:20,readOnly:true};}
+   if(siteIds.length>50||siteIds.some(x=>!/^[-\w:]{1,160}$/.test(x)))throw err('CRM_WEBSITE_SITE_CONFIG_INVALID_01694A3',503);
+   if(method==='POST'){
+    if(env.CRM_TEST_WEBSITE_SHIPMENT_EDIT_ENABLED_01694A4!=='true')throw err('CRM_SHIPMENT_EDIT_DISABLED_01694A4');
+    const recheck=async()=>{await check();if(env.CRM_TEST_WEBSITE_SHIPMENT_EDIT_ENABLED_01694A4!=='true')throw err('CRM_SHIPMENT_EDIT_DISABLED_01694A4');};
+    const order=await (updateWebsiteShipment||updateCrmPackingOrder01694A4)(scope,body,{crmSiteIds:siteIds,recheck});return {stage:'01694A4',ok:true,order};
+   }
+   const offset=body?.offset===undefined?0:Number(body.offset);if(!Number.isInteger(offset)||offset<0||offset>1000000)throw err('CRM_WEBSITE_PAGE_INVALID_01694A3',400);
+   const result=await (readWebsiteOrders||listProductionOrders01566)(scope,{limit:20,offset},{crmSiteIds:siteIds});await check();
+   return {...result,stage:'01694A3',enabled:true,readOnly:true,canEdit:env.CRM_TEST_WEBSITE_SHIPMENT_EDIT_ENABLED_01694A4==='true'};
+  }
   if(operation==='np-sender-directory'&&method==='POST'){
    const check=async()=>{const {grants,target}=await authorize(session,storeId,origin);if(target!=='test'||grants.scopeRole!=='owner'||!grants.permissions.includes('crm.page.settings')||storeId!==str(env.CRM_ALLOWED_STORE_ID_01683).trim()||!str(env.NP_API_KEY).trim())throw err('CRM_NP_SENDER_LOOKUP_DENIED_01694A');};await check();
    const result=await (readNpSenderDirectory||novaPoshtaSenderDirectory01694A)(body?.kind,body?.value,{clientId:storeId+':'+session.userId,key:env.NP_API_KEY});await check();return {stage:'01694A',items:result.items};

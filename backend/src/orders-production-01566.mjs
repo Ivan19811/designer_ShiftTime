@@ -66,9 +66,57 @@ export async function getProductionOrderForDraft01566(scope,draftId,{lookup=with
  assertRead01607D(scope,authorization);assertDraft(draftId);
  return lookup(async db=>{const r=await db.query(selectExisting,[scope.storeId,scope.accountId,scope.workspaceId,draftId]);return {stage:'01566',draftId,found:Boolean(r.rowCount),order:r.rowCount?safeOrder(r.rows[0]):null};});
 }
-export async function listProductionOrders01566(scope,{limit=20,offset=0}={}, {lookup=withClient,authorization=null}={}){
+// 01694A3: CRM reads the existing immutable order/packing snapshot, never repacks it.
+// Missing measurements are display zeros, not carrier-ready values. No contacts or payment data here.
+export function crmPackingSnapshot01694A3(row){
+ const items=Array.isArray(row.items)?row.items:[],byId=new Map(items.map(i=>[String(i.itemId),i]));
+ const title=i=>[String(i?.title||'').trim(),String(i?.variantName||'').trim()].filter((x,n,a)=>x&&(!n||!a[0].includes(x))).join(' · ');
+ const name=id=>title(byId.get(String(id)))||'Невідома позиція';
+ const positive=v=>typeof v==='number'&&Number.isFinite(v)&&v>0?v:0;
+ const packages=(Array.isArray(row.packages)?row.packages:[]).map((p,i)=>({number:i+1,packageId:String(p.packageId||('legacy-place:'+String(i+1))),contents:[p.mainItemId,...(Array.isArray(p.accessoryItemIds)?p.accessoryItemIds:[])].filter(Boolean).map(name),weightKg:positive(p.weightGrams)/1000,dimensionsCm:[0,1,2].map(j=>positive(p.dimensionsCm?.[j]))}));
+ const autoDescription=items.map(i=>title(i)+(Number(i.quantity)>1?' × '+Number(i.quantity):'')).filter(Boolean).join(', ');
+ const overrides=row.crm_shipment_overrides||{},byPackage=new Map((Array.isArray(overrides.packages)?overrides.packages:[]).map(p=>[p.packageId,p]));
+ const adjusted=packages.map(p=>{const v=byPackage.get(p.packageId);return v?{...p,weightKg:v.weightKg,dimensionsCm:v.dimensionsCm,edited:true}:p;});
+ return {orderId:String(row.id),orderNumber:String(row.order_number),siteId:String(row.site_id),createdAt:row.created_at,description:typeof overrides.description==='string'?overrides.description:autoDescription,autoDescription,packages:adjusted,numberOfPackages:packages.length,recipientCityRef:String(row.recipient_city_ref||''),recipientWarehouseRef:String(row.recipient_warehouse_ref||''),revision:Number.isInteger(overrides.revision)?overrides.revision:0,edited:Boolean(overrides.description!==undefined||byPackage.size),measurementsComplete:adjusted.length>0&&adjusted.every(p=>p.weightKg>0&&p.dimensionsCm.every(d=>d>0))};
+}
+export async function listProductionOrders01566(scope,{limit=20,offset=0}={}, {lookup=withClient,authorization=null,crmSiteIds=null}={}){
  assertRead01607D(scope,authorization);if(!Number.isInteger(limit)||limit<1||limit>50||!Number.isInteger(offset)||offset<0||offset>1000000)throw fail('ORDERS_PRODUCTION_LIST_INVALID_01566',400);
- return lookup(async db=>{const rows=await db.query(`SELECT ${showColumns} FROM shifttime_production_orders_01566 o ${fromScope} ORDER BY o.created_at DESC,o.order_number DESC LIMIT $4 OFFSET $5`,[scope.storeId,scope.accountId,scope.workspaceId,limit,offset]);const cnt=await db.query(`SELECT count(*)::int AS n FROM shifttime_production_orders_01566 o ${fromScope}`,[scope.storeId,scope.accountId,scope.workspaceId]);return {stage:'01566',total:Number(cnt.rows[0]?.n||0),limit,offset,items:rows.rows.map(r=>safeOrder(r))};});
+ const crm=crmSiteIds!==null;
+ if(crm&&(!Array.isArray(crmSiteIds)||!crmSiteIds.length||crmSiteIds.length>50||crmSiteIds.some(id=>typeof id!=='string'||!/^[-\w:]{1,160}$/.test(id))||scope.role!=='owner'))throw fail('CRM_WEBSITE_ORDERS_DENIED_01694A3',403);
+ const filter=fromScope+(crm?' AND o.site_id=ANY($4::text[])':'');
+ const params=[scope.storeId,scope.accountId,scope.workspaceId,...(crm?[crmSiteIds]:[])];
+ const columns=showColumns+(crm?',o.recipient_city_ref,o.recipient_warehouse_ref,o.crm_shipment_overrides':'');
+ return lookup(async db=>{const rows=await db.query(`SELECT ${columns} FROM shifttime_production_orders_01566 o ${filter} ORDER BY o.created_at DESC,o.order_number DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`,[...params,limit,offset]);const cnt=await db.query(`SELECT count(*)::int AS n FROM shifttime_production_orders_01566 o ${filter}`,params);return {stage:'01566',total:Number(cnt.rows[0]?.n||0),limit,offset,items:rows.rows.map(crm?crmPackingSnapshot01694A3:r=>safeOrder(r))};});
+}
+
+// 01694A4 · Operational measurement corrections, not a mutation of order contents, catalog, accepted prices or TTN.
+export async function updateCrmPackingOrder01694A4(scope,input,{crmSiteIds,recheck=async()=>{},transaction=withTransaction}={}){
+ assertRead01607D(scope,null);
+ if(scope.role!=='owner'||!Array.isArray(crmSiteIds)||!crmSiteIds.length||crmSiteIds.length>50||crmSiteIds.some(id=>typeof id!=='string'||!/^[-\w:]{1,160}$/.test(id)))throw fail('CRM_WEBSITE_ORDERS_DENIED_01694A3',403);
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['orderId','revision','reset','description','packages'].includes(k))||!UUID.test(String(input.orderId||''))||!Number.isSafeInteger(input.revision)||input.revision<0||input.revision>=1000000000||typeof input.reset!=='boolean')throw fail('CRM_SHIPMENT_INPUT_INVALID_01694A4',400);
+ const number=(v,max,scale)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max&&Math.abs(v*scale-Math.round(v*scale))<0.000001;
+ if(input.reset){if(Object.hasOwn(input,'description')||Object.hasOwn(input,'packages'))throw fail('CRM_SHIPMENT_INPUT_INVALID_01694A4',400);}
+ else if(typeof input.description!=='string'||input.description.length>12000||/[\u0000-\u001f\u007f]/u.test(input.description)||!Array.isArray(input.packages)||!input.packages.length||input.packages.length>100||input.packages.some(p=>!p||Object.keys(p).some(k=>!['packageId','weightKg','dimensionsCm'].includes(k))||typeof p.packageId!=='string'||!p.packageId||p.packageId.length>180||!number(p.weightKg,1000,1000)||!Array.isArray(p.dimensionsCm)||p.dimensionsCm.length!==3||!p.dimensionsCm.every(d=>number(d,300,10))))throw fail('CRM_SHIPMENT_INPUT_INVALID_01694A4',400);
+ return transaction(async db=>{
+  const args=[scope.storeId,scope.accountId,scope.workspaceId,crmSiteIds,input.orderId];
+  const filter=fromScope+' AND o.site_id=ANY($4::text[]) AND o.id=$5';
+  const q=await db.query(`SELECT ${showColumns},o.recipient_city_ref,o.recipient_warehouse_ref,o.crm_shipment_overrides FROM shifttime_production_orders_01566 o ${filter} FOR UPDATE`,args);
+  if(!q.rows.length)throw fail('CRM_WEBSITE_ORDER_NOT_FOUND_01694A4',404);
+  const row=q.rows[0],current=crmPackingSnapshot01694A3(row),base=crmPackingSnapshot01694A3({...row,crm_shipment_overrides:{}});
+  if(row.waybill_status!=='not_created'||current.revision!==input.revision)throw fail('CRM_SHIPMENT_CONFLICT_01694A4');
+  const next={revision:current.revision+1,updatedBy:scope.userId,updatedAt:new Date().toISOString()};
+  if(!input.reset){
+   const ids=new Set(input.packages.map(p=>p.packageId));if(ids.size!==base.packages.length||input.packages.length!==base.packages.length||base.packages.some(p=>!ids.has(p.packageId)))throw fail('CRM_SHIPMENT_CONTENTS_CHANGED_01694A4',409);
+   const byId=new Map(base.packages.map(p=>[p.packageId,p]));
+   const changed=input.packages.filter(p=>{const old=byId.get(p.packageId);return p.weightKg!==old.weightKg||p.dimensionsCm.some((d,i)=>d!==old.dimensionsCm[i]);});
+   if(changed.length)next.packages=changed;
+   if(input.description.trim()!==base.description)next.description=input.description.trim();
+  }
+  await recheck();
+  const result=await db.query(`UPDATE shifttime_production_orders_01566 o SET crm_shipment_overrides=$6::jsonb ${filter} RETURNING o.id`,[...args,JSON.stringify(next)]);
+  if(result.rowCount!==1)throw fail('CRM_SHIPMENT_CONFLICT_01694A4');
+  return crmPackingSnapshot01694A3({...row,crm_shipment_overrides:next});
+ });
 }
 
 // Shared, read-only snapshot and DTO for 01567 buyer-controlled placement.

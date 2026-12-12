@@ -65,7 +65,7 @@ export async function placeDirectCheckout01570(scope,cartId,input,{transaction=w
   const seqResult=await db.query("SELECT nextval('shifttime_production_order_number_seq_01566')::bigint AS seq");
   const seq=Number(seqResult.rows[0]?.seq);
   if(!Number.isSafeInteger(seq)||seq<1)throw fail('DIRECT_CHECKOUT_NUMBER_UNAVAILABLE_01570',503);
-  const packages=before.plan.packages.map((p,i)=>({number:i+1,packageId:p.id,mainItemId:p.main.itemId,accessoryItemIds:p.accessories.map(a=>a.itemId),dimensionsCm:p.dimensions,weightGrams:Math.round(p.weightKg*1000)}));
+  const packages=before.plan.packages.map((p,i)=>({number:i+1,packageId:p.id,mainItemId:p.main.itemId,mainUnitKey:p.main.unitKey,accessoryItemIds:p.accessories.map(a=>a.itemId),accessoryUnitKeys:p.accessories.map(a=>a.unitKey),dimensionsCm:p.dimensions,weightGrams:Math.round(p.weightKg*1000)}));
   const orderNumber='ST-'+String(seq).padStart(9,'0');
   const created=await db.query(`INSERT INTO shifttime_production_orders_01566 (id,order_number,account_id,workspace_id,store_id,site_id,source_draft_id,source_offer_id,source_cart_id,created_by_manager_id,request_id,buyer_acknowledged_at,email_possession_verified,cart_fingerprint,packing_fingerprint,items,packages,number_of_packages,total_weight_grams,recipient_city_ref,recipient_warehouse_ref,subtotal_cents,delivery_cents,total_cents,placement_channel)
     VALUES($1,$2,$3,$4,$5,$6,$7,NULL,$8,NULL,$9,to_timestamp($10/1000.0),false,$11,$12,$13::jsonb,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,'direct_checkout') RETURNING *`,
