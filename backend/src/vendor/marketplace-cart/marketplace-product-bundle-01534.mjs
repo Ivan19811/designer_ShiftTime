@@ -67,3 +67,18 @@ export function resolveAuthoredBundle01534(state={},request={}){
   const total=lines.reduce((acc,x)=>acc+x.price*x.quantity,0);
   return {lines,currency:main.currency,quantity,subtotal:Math.round(total*100)/100};
 }
+
+// Extend an existing scoped bundle, never insert its main line again. Existing selections supply required-accessory and service context.
+export function resolveAuthoredBundleAddition01694A6(state,request,rows=[]){
+ if(!request.attachToItemId)return {...resolveAuthoredBundle01534(state,request),parent:null,existing:[]};
+ const parent=rows.find(x=>str(x.id)===str(request.attachToItemId)&&x.componentKind==='main'&&str(x.productId)===str(request.productId)&&str(x.variantId)===str(request.variantId));
+ if(!parent||!parent.bundleId)fail('PARENT_NOT_FOUND_01694A6');
+ const existing=rows.filter(x=>x.bundleId===parent.bundleId&&x.id!==parent.id);
+ const accessories=[...new Set(arr(request.accessories).map(str))],services=[...new Set(arr(request.services).map(str))];
+ if(!accessories.length&&!services.length)fail('EMPTY_SELECTION_01694A6');
+ const priorAccessories=existing.filter(x=>x.componentKind==='accessory').map(x=>str(x.productId));
+ const bundle=resolveAuthoredBundle01534(state,{...request,quantity:1,accessories:[...new Set([...priorAccessories,...accessories])],services});
+ const lines=bundle.lines.filter(x=>x.kind==='accessory'?accessories.includes(x.productId):x.kind==='service'&&services.includes(x.productId));
+ if(!lines.length)fail('EMPTY_SELECTION_01694A6');
+ return {...bundle,lines,parent,existing,subtotal:Math.round(lines.reduce((sum,x)=>sum+x.price*x.quantity,0)*100)/100};
+}

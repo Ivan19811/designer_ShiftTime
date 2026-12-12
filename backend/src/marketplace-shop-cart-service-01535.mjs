@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import {withTransaction,withClient} from './db.mjs';
 import {getPublicCart,addPublicCartOffer} from './marketplace-cart-service.mjs';
-import {resolveAuthoredBundle01534,resolveAuthoredItem01534} from './vendor/marketplace-cart/marketplace-product-bundle-01534.mjs';
+import {resolveAuthoredItem01534,resolveAuthoredBundleAddition01694A6} from './vendor/marketplace-cart/marketplace-product-bundle-01534.mjs';
 import {authoredView01535} from './marketplace-shop-cart-core-01535.mjs';
 const MARKETPLACE_ID='marketplace_shifttime';
 const str=v=>String(v??'').trim();
@@ -36,9 +36,10 @@ export async function addShopBundle01535(scope,siteId,token,input={}){
   const cartId=await withTransaction(async client=>{
     const id=await ensureCart(client,token);await assertNotPlaced01694A5(client,scope,site,id);const state=await snapshot(client,storeId);
     // Existing canonical relations, variant, prices and stock are re-resolved from PostgreSQL.
-    const bundle=scope.publicCart01694A5?(await import('./published-shop-cart-01694a5.mjs')).validatePublicBundle01694A5(scope,input,state):resolveAuthoredBundle01534(state,input);
+    const rows=input.attachToItemId?await scopedRows(client,id,storeId,site):[];
+    const bundle=scope.publicCart01694A5?(await import('./published-shop-cart-01694a5.mjs')).validatePublicBundle01694A5(scope,input,state,rows):resolveAuthoredBundleAddition01694A6(state,input,rows);
     if(bundle.lines.some(line=>line.quantity>99))throw bad('SHOP_CART_QUANTITY_01534',400);
-    const bundleId=uid('bundle');const ids=new Map(bundle.lines.map(line=>[str(line.productId),uid('cartitem')]));
+    const bundleId=bundle.parent?.bundleId||uid('bundle');const ids=new Map((bundle.existing||[]).map(line=>[str(line.productId),line.id]));if(bundle.parent)ids.set(str(bundle.parent.productId),bundle.parent.id);for(const line of bundle.lines)ids.set(str(line.productId),uid('cartitem'));
     for(const line of bundle.lines){const itemId=ids.get(str(line.productId));const parentItemId=ids.get(str(line.dependsOnProductId))||null;
       await client.query(`INSERT INTO marketplace_cart_items(id,cart_id,seller_offer_id,quantity,source_kind,store_id,site_id,product_id,variant_id,variant_sku,bundle_id,component_kind,parent_item_id) VALUES($1,$2,NULL,$3,'store-product-01534',$4,$5,$6,$7,$8,$9,$10,$11)`,[itemId,id,line.quantity,storeId,site,str(line.productId),str(line.variantId),str(line.variant?.sku),bundleId,str(line.kind),parentItemId]);
     }
