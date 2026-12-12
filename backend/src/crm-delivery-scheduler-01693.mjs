@@ -1,11 +1,13 @@
 // TEST only. Reuse the normal Sheets reader and batch tracking write path.
 const text=v=>String(v??'').trim();
 const terminal=/^(отримано|відмова|повернення|повернено|скасовано|видалено|закрито)$/iu;
+export const NP_INTERVAL_MIN_01693=1, NP_INTERVAL_MAX_01693=4320;
+export function validNpInterval01693(value){return Number.isInteger(value)&&value>=NP_INTERVAL_MIN_01693&&value<=NP_INTERVAL_MAX_01693;}
 export function autoNpSettings01693(env=process.env){
  const sheetId=text(env.CRM_TEST_SHEET_ID_01685??env.CRM_TEST_SHEET_ID_01684),prod=text(env.CRM_PROD_SHEET_ID_01685),storeId=text(env.CRM_ALLOWED_STORE_ID_01683);
  const enabled=env.CRM_TEST_NP_AUTO_ENABLED_01693==='true'&&env.CRM_TEST_DATA_ENABLED_01685==='true'&&env.CRM_TEST_ORDER_CREATE_ENABLED_01692D==='true'&&env.CRM_TEST_NP_TRACK_ENABLED_01692E==='true'&&env.CRM_TEST_NP_STATUS_WRITE_ENABLED_01692E==='true'&&/^[A-Za-z0-9_-]{20,150}$/.test(sheetId)&&sheetId!==prod&&sheetId===text(env.CRM_TEST_ORDER_CREATE_SHEET_ID_01692D)&&sheetId===text(env.CRM_TEST_NP_AUTO_SHEET_ID_01693)&&!!storeId&&!!text(env.CRM_TEST_GOOGLE_SERVICE_ACCOUNT_JSON_01685??env.CRM_TEST_GOOGLE_SERVICE_ACCOUNT_JSON_01684)&&!!text(env.NP_API_KEY);
  const interval=Number(env.CRM_TEST_NP_AUTO_INTERVAL_MIN_01693||30);
- return {enabled,storeId,sheetId,intervalMs:(Number.isInteger(interval)&&interval>=15&&interval<=1440?interval:30)*60000};
+ return {enabled,storeId,sheetId,intervalMs:(validNpInterval01693(interval)?interval:30)*60000};
 }
 export function activeNpOrders01693(rows){
  if(!Array.isArray(rows))throw Error('CRM_NP_AUTO_INVALID_ROWS_01693');
