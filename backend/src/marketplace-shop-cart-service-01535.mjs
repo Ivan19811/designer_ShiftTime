@@ -15,6 +15,7 @@ const bad=(code,statusCode=409)=>Object.assign(new Error(code),{code,statusCode}
 function siteIdOf(v){const id=str(v);if(!id||id.length>160||!/^[-\w:]+$/.test(id))throw bad('SHOP_CART_SITE_REQUIRED_01535',400);return id;}
 function checkScope(scope){if(!str(scope?.storeId))throw bad('SHOP_CART_SCOPE_REQUIRED_01535',403);return str(scope.storeId);}
 async function ensureCart(client,token){const cartId=tokenOk(token)?str(token):uid('cart');await client.query(`INSERT INTO marketplace_carts(id,marketplace_id,anonymous_token,status,currency) VALUES($1,$2,$1,'active','UAH') ON CONFLICT(id) DO NOTHING`,[cartId,MARKETPLACE_ID]);const status=await client.query(`SELECT status FROM marketplace_carts WHERE id=$1 AND marketplace_id=$2 FOR UPDATE`,[cartId,MARKETPLACE_ID]);if(status.rows[0]?.status!=='active')throw bad('SHOP_CART_ALREADY_CONVERTED_01535');return cartId;}
+async function assertNotPlaced01694A5(client,scope,site,id){if(!scope.publicCart01694A5)return;const q=await client.query('SELECT 1 FROM shifttime_production_orders_01566 WHERE store_id=$1 AND site_id=$2 AND source_cart_id=$3 LIMIT 1',[scope.storeId,site,id]);if(q.rowCount)throw bad('SHOP_PUBLIC_CART_ORDERED_01694A5',409);}
 async function snapshot(client,storeId){const result=await client.query(`SELECT snapshot FROM commerce_store_snapshots WHERE store_id=$1`,[storeId]);if(!result.rowCount)throw bad('SHOP_CART_CATALOG_MISSING_01535',404);return result.rows[0].snapshot||{};}
 const scopedRows=async(client,cartId,storeId,siteId)=>{const q=await client.query(`SELECT id,source_kind "sourceKind",store_id "storeId",site_id "siteId",product_id "productId",variant_id "variantId",variant_sku "variantSku",bundle_id "bundleId",component_kind "componentKind",parent_item_id "parentItemId",quantity,added_at "addedAt",updated_at "updatedAt" FROM marketplace_cart_items WHERE cart_id=$1 AND store_id=$2 AND site_id=$3 AND source_kind='store-product-01534' ORDER BY added_at,id`,[cartId,storeId,siteId]);return q.rows;};
 export async function shopCartView01535(scope,siteId,token=''){
@@ -33,9 +34,9 @@ export async function addShopBundle01535(scope,siteId,token,input={}){
   const storeId=checkScope(scope),site=siteIdOf(siteId);
   if(str(input.siteId)!==site)throw bad('SHOP_CART_SITE_MISMATCH_01535',409);
   const cartId=await withTransaction(async client=>{
-    const id=await ensureCart(client,token),state=await snapshot(client,storeId);
+    const id=await ensureCart(client,token);await assertNotPlaced01694A5(client,scope,site,id);const state=await snapshot(client,storeId);
     // Existing canonical relations, variant, prices and stock are re-resolved from PostgreSQL.
-    const bundle=resolveAuthoredBundle01534(state,input);
+    const bundle=scope.publicCart01694A5?(await import('./published-shop-cart-01694a5.mjs')).validatePublicBundle01694A5(scope,input,state):resolveAuthoredBundle01534(state,input);
     if(bundle.lines.some(line=>line.quantity>99))throw bad('SHOP_CART_QUANTITY_01534',400);
     const bundleId=uid('bundle');const ids=new Map(bundle.lines.map(line=>[str(line.productId),uid('cartitem')]));
     for(const line of bundle.lines){const itemId=ids.get(str(line.productId));const parentItemId=ids.get(str(line.dependsOnProductId))||null;
@@ -47,7 +48,7 @@ export async function addShopBundle01535(scope,siteId,token,input={}){
 export async function setShopCartQty01535(scope,siteId,token,itemId,quantity){
   const storeId=checkScope(scope),site=siteIdOf(siteId),q=Math.floor(money(quantity));
   const cartId=await withTransaction(async client=>{
-    const cid=await ensureCart(client,token),r=await scopedRows(client,cid,storeId,site),entry=r.find(x=>x.id===itemId);
+    const cid=await ensureCart(client,token);await assertNotPlaced01694A5(client,scope,site,cid);const r=await scopedRows(client,cid,storeId,site),entry=r.find(x=>x.id===itemId);
     if(!entry){
       const linked=await client.query(`SELECT o.store_id "storeId",o.stock,o.availability,ci.quantity FROM marketplace_cart_items ci JOIN marketplace_seller_offers o ON o.id=ci.seller_offer_id WHERE ci.cart_id=$1 AND ci.id=$2`,[cid,itemId]);
       if(!linked.rowCount||str(linked.rows[0].storeId)!==storeId)throw bad('SHOP_CART_ITEM_NOT_FOUND_01535',404);
@@ -65,7 +66,7 @@ export async function setShopCartQty01535(scope,siteId,token,itemId,quantity){
 export async function removeShopCartItem01535(scope,siteId,token,itemId){
   const storeId=checkScope(scope),site=siteIdOf(siteId);
   const cartId=await withTransaction(async client=>{
-    const cid=await ensureCart(client,token),rows=await scopedRows(client,cid,storeId,site),ids=new Set();
+    const cid=await ensureCart(client,token);await assertNotPlaced01694A5(client,scope,site,cid);const rows=await scopedRows(client,cid,storeId,site),ids=new Set();
     if(!rows.some(x=>x.id===itemId)){
       const linked=await client.query(`SELECT o.store_id "storeId" FROM marketplace_cart_items ci JOIN marketplace_seller_offers o ON o.id=ci.seller_offer_id WHERE ci.cart_id=$1 AND ci.id=$2`,[cid,itemId]);
       if(!linked.rowCount||str(linked.rows[0].storeId)!==storeId)throw bad('SHOP_CART_ITEM_NOT_FOUND_01535',404);
@@ -78,6 +79,6 @@ export async function removeShopCartItem01535(scope,siteId,token,itemId){
 }
 export async function clearShopCart01535(scope,siteId,token){
   const storeId=checkScope(scope),site=siteIdOf(siteId);
-  const cid=await withTransaction(async client=>{const id=await ensureCart(client,token);await client.query(`DELETE FROM marketplace_cart_items WHERE cart_id=$1 AND store_id=$2 AND site_id=$3 AND source_kind='store-product-01534'`,[id,storeId,site]);return id;});
+  const cid=await withTransaction(async client=>{const id=await ensureCart(client,token);await assertNotPlaced01694A5(client,scope,site,id);await client.query(`DELETE FROM marketplace_cart_items WHERE cart_id=$1 AND store_id=$2 AND site_id=$3 AND source_kind='store-product-01534'`,[id,storeId,site]);return id;});
   return shopCartView01535(scope,site,cid);
 }

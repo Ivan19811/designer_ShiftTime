@@ -1,3 +1,4 @@
+import {publicShopCart01694A5} from './published-shop-cart-01694a5.mjs';
 import {createDeliverySettings01693B} from './crm-delivery-settings-01693b.mjs';
 import {createTemplateStore01692E1} from './crm-template-store-01692e1.mjs';
 import {createTelegramLedger01692E} from './crm-telegram-ledger-01692e.mjs';
@@ -250,6 +251,19 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
       cookie=ssoLoginCookie01581(req,sso.sessionId);
     }
     return sendJson(res,200,{...publicOutput,requestId:rid},{...siteAccountHeaders01595,...cookie});
+  }
+  // 01694A5 — published cart transport, separate from owner-authenticated routes.
+  if(p[2]==='public'&&p[3]==='shop'&&p[4]==='cart'){
+    if(!publishedTrafficIdentity?.storeId||!publishedTrafficIdentity?.siteId)return sendJson(res,401,{error:'SHOP_PUBLIC_SITE_REQUIRED_01694A5',requestId:rid});
+    assertPublishedShippingRate01551(publishedTrafficIdentity.siteId,requestClientAddress01414(req));
+    const method=req.method,tail=p[5],itemId=p[6];let action='';
+    if(p.length===5)action=method==='GET'?'load':method==='DELETE'?'clear':'';
+    else if(p.length===6&&method==='POST')action=({refresh:'refresh',bundles:'add',quick:'quick'})[tail]||'';
+    else if(p.length===7&&tail==='items'&&itemId)action=method==='PATCH'?'quantity':method==='DELETE'?'remove':'';
+    if(!action)return sendJson(res,405,{error:'SHOP_PUBLIC_CART_ACTION_01694A5',requestId:rid});
+    const body=method==='POST'||method==='PATCH'?await readJson(req,{limit:16384}):{};
+    const out=await publicShopCart01694A5(publishedTrafficIdentity,String(req.headers['x-st-cart-id']||''),{action,body,itemId},{meta:{remoteAddress:requestClientAddress01414(req),userAgent:req.headers['user-agent']||''}});
+    return sendJson(res,200,{...out,requestId:rid},{'cache-control':'private, no-store','vary':'x-st-site-token, x-st-cart-id'});
   }
   // 01570: buyer's own published cart + site identity, no manager involvement.
   if(p[2]==='public'&&p[3]==='shop'&&p[4]==='direct-checkout'&&p.length===6){
