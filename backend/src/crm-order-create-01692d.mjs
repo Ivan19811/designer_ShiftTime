@@ -48,11 +48,15 @@ export function paymentTotals01692D(items,p){
  if(p.discount>subtotal||p.prepay>subtotal||forClient<0||p.olxDelivery&&p.promDelivery)throw fail('CRM_ORDER_PAYMENT_CONFLICT_01692D');
  return {purchase,margin,sale,profit,forClient};
 }
+export function allocateOrderIds01692D({orders,archived=[],manager,now=new Date()}){
+ const all=[...orders,...archived];const d=dateParts(now),month=d.year+'-'+d.month;const serial=Date.UTC(+d.year,+d.month-1,+d.day,+d.hour,+d.minute,+d.second)/86400000+25569;
+ const id=nextId(all,0),group=nextId(all,48),idMonth=nextId(all.filter(r=>monthOf(r[13])===month),1),idManager=nextId(all.filter(r=>norm(r[4])===norm(manager)),2);
+ return {id,group,idMonth,idManager,serial};
+}
 export function planCreate01692D({input,priceRows,orders,archived=[],manager,now=new Date()}){
  if(!Array.isArray(orders)||!Array.isArray(archived)||!text(manager))throw fail('CRM_ORDER_SOURCE_INVALID_01692D',409);
  const items=priceItems01692D(input.items,priceRows);
- const all=[...orders,...archived];const d=dateParts(now),month=d.year+'-'+d.month;const serial=Date.UTC(+d.year,+d.month-1,+d.day,+d.hour,+d.minute,+d.second)/86400000+25569;
- const id=nextId(all,0),group=nextId(all,48),idMonth=nextId(all.filter(r=>monthOf(r[13])===month),1),idManager=nextId(all.filter(r=>norm(r[4])===norm(manager)),2);
+ const {id,group,idMonth,idManager,serial}=allocateOrderIds01692D({orders,archived,manager,now});
  const p=input.payments,c=input.customer,a=input.address;const {purchase,margin,sale,profit,forClient}=paymentTotals01692D(items,p);
  const n=v=>v/100;
  const rows=items.map((i,k)=>{const r=Array(49).fill('');if(!k){r.splice(0,20,id,idMonth,idManager,c.partner,manager,c.surname,c.name,c.patronymic,c.number,c.email,c.otherSurname,c.otherName,c.otherPhone,serial,a.region,a.district,a.city,a.street,a.warehouseNumber,a.warehouseType);r.splice(28,11,n(p.olxDelivery),n(p.promDelivery),n(p.discount),n(p.paidDelivery),n(p.prepay),n(purchase),n(margin),n(sale),n(forClient),n(profit),n(forClient-purchase-p.paidDelivery));r[43]=input.note;}r[21]=i.product;r[22]=i.size;r[23]=i.description;r[25]=n(i.buy);r[26]=n(i.price-i.buy);r[27]=n(i.price);r[48]=group;return r;});

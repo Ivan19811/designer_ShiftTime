@@ -1,3 +1,4 @@
+import {startWebsiteSync01695A2} from './crm-website-sync-01695a2.mjs';
 import {publicShopCart01694A5} from './published-shop-cart-01694a5.mjs';
 import {createDeliverySettings01693B} from './crm-delivery-settings-01693b.mjs';
 import {createTemplateStore01692E1} from './crm-template-store-01692e1.mjs';
@@ -1348,5 +1349,6 @@ function startCrmAutoNp01693(){
   if(config.databasePoolMax<4){report({status:'disabled',reason:'CRM_NP_POOL_LIMIT_01693B'});return;}
   report({status:'enabled',intervalMinutes:base.intervalMs/60000,persistent:true});stopCrmNp01693B=startPersistentNp01693B({tick,report});
 }
-server.listen(config.port,config.host,()=>{startCrmAutoNp01693();console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopCrmNp01693B();stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});
+let stopWebsiteSync01695A2=()=>{};
+server.listen(config.port,config.host,()=>{startCrmAutoNp01693();stopWebsiteSync01695A2=startWebsiteSync01695A2({transaction:async fn=>(await import('./db.mjs')).withTransaction(fn),reader:makeSheetsReader01684({target:'test'}),notify:notifyDelivery01693B,report:code=>console.warn('[CRM WEBSITE SYNC 01695A2]',code)});console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopWebsiteSync01695A2();stopCrmNp01693B();stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});

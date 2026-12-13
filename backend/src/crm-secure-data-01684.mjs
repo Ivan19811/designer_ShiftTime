@@ -1,3 +1,4 @@
+import {websiteIdentity01695A2,assertWebsiteColumns01695A2,planWebsiteCreate01695A2,websiteSyncSettings01695A2} from './crm-website-sync-01695a2.mjs';
 import {listProductionOrders01566,updateCrmPackingOrder01694A4} from './orders-production-01566.mjs';
 import {trackNp01692E,trackNpBatch01692E1,trackingBatchInput01692E1,telegramSettings01692E,telegramTemplates01692E,telegramSend01692E,telegramInput01692E,telegramDestination01693,trackingInput01692E} from './crm-delivery-01692e.mjs';
 import {archiveVersion01692E2C,validateArchive01692D2,archiveIdentity01692D2,archiveSchema01692D2,archiveSnapshot01692D2,planArchive01692D2,validateArchiveBatch01692E2,checkArchiveBatch01692E2,planArchiveBatch01692E2} from './crm-order-archive-01692d2.mjs';
@@ -37,7 +38,7 @@ export function projectOrders01684(values,{finance=false}={}){
  const out=[];
  for(const r of values){if(!(r[0]||r[21]||r[22]||r[48]))continue;
   if(str(r[0]).trim().toUpperCase()==='ID' && str(r[21]).trim()==='Товар')continue;
-  out.push({...(finance?{purchase:str(r[25]),margin_item:str(r[26]),sale:str(r[35]),profit:str(r[37]),forClient:str(r[36]),totalPurchaseSum:str(r[33])}:{}),id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
+  out.push({...(finance?{purchase:str(r[25]),margin_item:str(r[26]),sale:str(r[35]),profit:str(r[37]),forClient:str(r[36]),totalPurchaseSum:str(r[33])}:{}),id:str(r[0]),orderGroup:str(r[48]),manager:str(r[4]),recipient:[r[5],r[6],r[7]].map(str).filter(Boolean).join(' '),phone:str(r[8]),createdAt:str(r[13]),city:str(r[16]),product:str(r[21]),size:str(r[22]),price:str(r[27]),ttn:str(r[39]),status:str(r[41]),id_month:str(r[1]),id_manager:str(r[2]),surname:str(r[5]),name:str(r[6]),patronymic:str(r[7]),region:str(r[14]),district:str(r[15]),street:str(r[17]),warehouseNumber:str(r[18]),warehouseType:str(r[19]),marketplace:str(r[20]),description:str(r[23]),comment:str(r[24]),post:str(r[40]),shop:str(r[45]),sender:str(r[46]),websiteOrderNumber:str(r[47]),note:/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(r[43]).trim())?'':str(r[43])});
  }
  return out;
 }
@@ -110,24 +111,28 @@ export function makeSheetsReader01684({env=process.env,target='test',fetcher=glo
   const readRaw=async()=> (await json(base+'/'+encodeURIComponent(RANGE)+'?valueRenderOption=FORMATTED_VALUE',{headers})).values;
   return (batch?trackNpBatch01692E1:trackNp01692E)({input,readRaw,recheck,apply,clientId,key:env.NP_API_KEY,writeRaw:data=>json(base+':batchUpdate',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data})})});
  };
- read.createOrder=async(input,identity,recheck)=>{
+ const createOrderShared=async(input,identity,recheck,website=null)=>{
   if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
   const {sheetId,credentials}=settings(),accessToken=await token(credentials,'https://www.googleapis.com/auth/spreadsheets');
   const base='https://sheets.googleapis.com/v4/spreadsheets/'+sheetId,headers={authorization:'Bearer '+accessToken,...noStore};
   const post=(suffix,body)=>json(base+suffix,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)});
-  const key=createIdentity01692D(input,identity);
+  const key=website?websiteIdentity01695A2(website.row):createIdentity01692D(input,identity);
   const lookup=async()=>existingCreation01692D(await post('/developerMetadata:search',{dataFilters:[{developerMetadataLookup:{metadataId:key.id}}]}),key);
   const prior=await lookup();if(prior)return prior;
   const meta=await json(base+'?fields=sheets(properties(sheetId,title,gridProperties(columnCount)) )'.replace(/ /g,''),{headers});
   const main=meta.sheets?.find(s=>s.properties?.title==='Замовлення')?.properties,archive=meta.sheets?.find(s=>s.properties?.title==='Видалені замовлення')?.properties;
   if(!main||!archive||main.gridProperties?.columnCount<49||archive.gridProperties?.columnCount<49)throw err('CRM_ORDER_SCHEMA_INVALID_01692D',409);
   const ranges=["'Замовлення'!A2:AW","'Видалені замовлення'!A1:AW","'ПРАЙС'!A1:AZ"];
-  const raw=async()=>{const query=new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'SERIAL_NUMBER'});ranges.forEach(r=>query.append('ranges',r));const out=await json(base+'/values:batchGet?'+query,{headers});const [orders,archive,price]=out.valueRanges?.map(r=>r.values||[])||[];if(!orders||!archive||!price||String(orders[0]?.[0]).trim()!=='ID'||!String(orders[0]?.[48]??'').trim()||String(orders[0]?.[21]).trim()!=='Товар')throw err('CRM_ORDER_SCHEMA_INVALID_01692D',409);return {orders:orders.slice(1),archived:archive.filter(r=>/^\d+$/.test(String(r[48]??'').trim())),priceRows:price};};
+  const raw=async()=>{const query=new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'SERIAL_NUMBER'});ranges.forEach(r=>query.append('ranges',r));const out=await json(base+'/values:batchGet?'+query,{headers});const [orders,archive,price]=out.valueRanges?.map(r=>r.values||[])||[];if(!orders||!archive||!price||String(orders[0]?.[0]).trim()!=='ID'||!String(orders[0]?.[48]??'').trim()||String(orders[0]?.[21]).trim()!=='Товар')throw err('CRM_ORDER_SCHEMA_INVALID_01692D',409);return {header:orders[0],orders:orders.slice(1),archived:archive.filter(r=>/^\d+$/.test(String(r[48]??'').trim())),priceRows:price};};
+  const prepared=website?await website.prepare():null;
   const first=await raw(),second=await raw();if(JSON.stringify(first)!==JSON.stringify(second))throw err('CRM_ORDER_SOURCE_CHANGED_01692D',409);
-  const plan=planCreate01692D({...second,input,manager:identity.manager});await recheck();
+  let plan;
+  if(website){assertWebsiteColumns01695A2(second.header,second.orders,second.archived);if([...second.orders,...second.archived].some(r=>str(r[47]).trim()===website.row.order_number))throw err('CRM_WEBSITE_DUPLICATE_UNVERIFIED_01695A2',409);plan=planWebsiteCreate01695A2({...second,...prepared,row:website.row});}else plan=planCreate01692D({...second,input,manager:identity.manager});await recheck();
   try{await post(':batchUpdate',creationBatch01692D(plan,main.sheetId,key));}catch(e){const confirmed=await lookup();if(confirmed)return confirmed;throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);}
   const confirmed=await lookup();if(!confirmed)throw err('CRM_ORDER_WRITE_UNCONFIRMED_01692D',502);return {...confirmed,replayed:false};
  };
+ read.createOrder=(input,identity,recheck)=>createOrderShared(input,identity,recheck);
+ read.createWebsiteOrder=(row,prepare,recheck)=>{if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');const cfg=websiteSyncSettings01695A2(env);if(!cfg.enabled||cfg.storeId!==row.store_id||!cfg.siteIds.includes(row.site_id))throw err('CRM_WEBSITE_SYNC_DISABLED_01695A2');return createOrderShared(null,null,recheck,{row,prepare});};
  read.updateOrder=async(input,identity,recheck)=>{
   if(target!=='test')throw err('CRM_PRODUCTION_LOCKED_01685');
   const {sheetId,credentials}=settings(),accessToken=await token(credentials,'https://www.googleapis.com/auth/spreadsheets');

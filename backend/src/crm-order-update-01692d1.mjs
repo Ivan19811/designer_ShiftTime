@@ -6,7 +6,7 @@ const str=v=>String(v??'');
 const fail=(code,statusCode=409)=>Object.assign(new Error(code),{statusCode});
 export function canUpdateGroup01692D1(matches){
  const head=matches[0]?.r;
- return !!head&&!str(head[39]).trim()&&['','комплектується'].includes(str(head[41]).trim().toLowerCase())&&!str(head[42]).trim()&&!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(head[43]).trim())&&matches.every(({r},index)=>(index===0||!r.slice(0,20).some(v=>str(v).trim())&&!r.slice(28,48).some(v=>str(v).trim()))&&str(r[21]).trim()&&str(r[22]).trim()&&str(r[25]).trim()&&str(r[27]).trim()&&!r.slice(49).some(v=>str(v).trim()));
+ return !!head&&!matches.some(({r})=>/^ST-\d{9,}$/.test(str(r[47]).trim()))&&!str(head[39]).trim()&&['','комплектується'].includes(str(head[41]).trim().toLowerCase())&&!str(head[42]).trim()&&!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(str(head[43]).trim())&&matches.every(({r},index)=>(index===0||!r.slice(0,20).some(v=>str(v).trim())&&!r.slice(28,48).some(v=>str(v).trim()))&&str(r[21]).trim()&&str(r[22]).trim()&&str(r[25]).trim()&&str(r[27]).trim()&&!r.slice(49).some(v=>str(v).trim()));
 }
 export function validateUpdate01692D1(body){
  if(!body||typeof body!=='object'||Array.isArray(body)||!/^\d{1,20}$/.test(body.orderGroup)||!(/^[a-f0-9]{64}$/.test(body.revision))||!Array.isArray(body.items))throw fail('CRM_ORDER_UPDATE_INVALID_01692D1',400);

@@ -86,3 +86,15 @@ export async function novaPoshtaSenderDirectory01694A(kind,value,{clientId,fetch
  const items=(await request('Counterparty','getCounterpartyContactPersons',{Ref:ref,Page:'1'},opts)).map(x=>{const item=senderItem01694A(x);if(!item)return null;let phone=clean(x.Phones||x.Phone).replace(/[^\d]/g,'');if(/^0\d{9}$/.test(phone))phone='38'+phone;return {...item,phone:/^380\d{9}$/.test(phone)?phone:''};}).filter(Boolean).slice(0,100);
  return {items};
 }
+
+// Resolve immutable recipient refs for the Sheets projection. Never guess an address.
+export async function websiteDestination01695A2(cityRef,warehouseRef,options={}){
+ const cities=await request('Address','getCities',{Ref:validateNovaPoshtaQuery01542('warehouses',cityRef),Page:'1',Limit:'100'},options);
+ let city=cities.map(normalizeCity).find(c=>c.ref===cityRef);
+ if(!city){const raw=await request('AddressGeneral','getWarehouses',{CityRef:cityRef,Page:'1',Limit:'5000'},options);const name=clean(raw.find(w=>clean(w.Ref)===warehouseRef)?.CityDescription);if(name.length>=3)city=(await novaPoshtaDirectory01542('cities',name,options)).items.find(c=>c.ref===cityRef);}
+ const warehouses=await novaPoshtaDirectory01542('warehouses',cityRef,options);
+ const w=warehouses.items.find(x=>x.ref===warehouseRef);
+ if(!city?.name||!city.region||!w?.number)throw fail('CRM_WEBSITE_DESTINATION_UNAVAILABLE_01695A2',409);
+ const lower=w.name.toLowerCase();let number='№'+w.number;if(lower.includes('мобільне'))number='Мобільне відділення '+number;else if(lower.includes('склад'))number='СКЛАД '+number;else if(lower.includes('пункт'))number='ПУНКТ '+number;
+ return {city:city.name,region:city.region,district:'',street:w.name.split(':').slice(1).join(':').trim()||w.address,warehouseNumber:number,warehouseType:lower.includes('поштомат')?'ПОШТОМАТ':lower.includes('до 10 кг')?'до 10 кг':lower.includes('до 30 кг')?'до 30 кг':'невідомий тип'};
+}
