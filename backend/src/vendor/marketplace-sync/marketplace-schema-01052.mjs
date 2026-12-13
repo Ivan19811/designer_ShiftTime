@@ -1,3 +1,4 @@
+import {normalizeNamedGalleries} from './marketplace-named-galleries-01696b1.mjs';
 import {normalizeDelivery01547} from './marketplace-shipping-fields-01547.mjs';
 // 01052 · Marketplace canonical data schema.
 // Storage-agnostic domain models. No model knows where or how it is persisted.
@@ -122,6 +123,7 @@ export function createMarketplaceProduct01052(input={}){
     stock: cleanNumber(input.stock, 0),
     availability: cleanStatus(input.availability,['in-stock','out-of-stock','preorder'],'in-stock'),
     mediaIds: cleanIdArray(input.mediaIds),
+    namedGalleries01696B1: normalizeNamedGalleries(input.namedGalleries01696B1),
     primaryMediaId: cleanString(input.primaryMediaId),
     attributes: cleanObject(input.attributes),
     shipping01547: normalizeDelivery01547(input.shipping01547),
@@ -220,6 +222,7 @@ export function createMarketplaceVariant01052(input={}){
     stock: cleanNumber(input.stock, 0),
     availability: cleanStatus(input.availability,['in-stock','out-of-stock','preorder'],'in-stock'),
     mediaIds: cleanIdArray(input.mediaIds),
+    namedGalleries01696B1: normalizeNamedGalleries(input.namedGalleries01696B1),
     primaryMediaId: cleanString(input.primaryMediaId),
     displayName01260: cleanString(input.displayName01260),
     sortOrder01260: cleanNumber(input.sortOrder01260, 0),

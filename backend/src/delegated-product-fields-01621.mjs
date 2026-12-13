@@ -15,7 +15,7 @@ export function normalizeProductPermissions01621(input){
 export function hasProductPermission01621(tiers,permission){return tiers?.marketplace==='edit'&&Array.isArray(tiers.productPermissions)&&tiers.productPermissions.includes(permission);}
 const FIELDS=Object.freeze({
  texts:new Set(['name','shortDescription','description','brand','badges']),
- photos:new Set(['mediaIds','primaryMediaId','images','primaryImage','image']),
+ photos:new Set(['namedGalleries01696B1','mediaIds','primaryMediaId','images','primaryImage','image']),
  prices:new Set(['price','oldPrice']),
  attributes:new Set(['attributes','categoryIds'])
 });
