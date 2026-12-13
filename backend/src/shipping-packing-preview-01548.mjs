@@ -93,9 +93,16 @@ export function buildPackingPlan01548(items,catalog,moves=[]){
     }
     allowedDestinations[item.unitKey]=row;
   }
-  return {stage:'01548',packages,unassigned,allowedDestinations,serviceLines,warnings:[...warnings],
+  const carrierTariffRequired=packingRequiresCarrierTariff01695({packages,warnings:[...warnings]});
+  return {stage:'01548',packages,unassigned,allowedDestinations,serviceLines,warnings:[...warnings],carrierTariffRequired,
     numberOfPackages:packages.length,readyForOrder:false,hasCarrierQuote:false,quoteStatus:'carrier-price',
     relationsChanged:false,orderCreated:false,waybillCreated:false};
+}
+// Shared eligibility rule: missing physical measurements or carrier-only pricing.
+export function packingRequiresCarrierTariff01695(plan){
+ const packages=plan?.packages||[];
+ const grams=packages.reduce((sum,p)=>sum+(sane(p.weightKg,1000)?Math.round(p.weightKg*1000):0),0);
+ return Boolean(plan?.warnings?.some(w=>['NP_PACKING_MEASUREMENTS_MISSING_01548','NP_PARCEL_CARRIER_PRICE_01547'].includes(w)))||packages.some(p=>!p.main?.calculateDelivery||!sane(p.weightKg,1000)||!completeDims(p.dimensions)||p.accessories?.some(a=>a.calculateDelivery!==true))||grams<=0||grams>1000000;
 }
 export function packingFingerprint01548(items,output){
   const identity=[...items].map(i=>[str(i.id),str(i.productId),str(i.variantId),str(i.componentKind),str(i.bundleId),str(i.parentItemId),Number(i.quantity),Number(i.unitPrice),Number(i.lineTotal),str(i.status)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
