@@ -287,7 +287,10 @@ export function createCrmSecureData01684({restore,policy,readOrders,readCatalog,
     const order=await (updateWebsiteShipment||updateCrmPackingOrder01694A4)(scope,body,{crmSiteIds:siteIds,recheck});return {stage:'01694A4',ok:true,order};
    }
    const offset=body?.offset===undefined?0:Number(body.offset);if(!Number.isInteger(offset)||offset<0||offset>1000000)throw err('CRM_WEBSITE_PAGE_INVALID_01694A3',400);
-   const result=await (readWebsiteOrders||listProductionOrders01566)(scope,{limit:20,offset},{crmSiteIds:siteIds});await check();
+   const exact=body?.orderGroup!==undefined||body?.orderNumber!==undefined;
+   if(exact&&(typeof body.orderGroup!=='string'||!/^\d{1,20}$/.test(body.orderGroup)||typeof body.orderNumber!=='string'||!/^ST-\d{1,30}$/.test(body.orderNumber)||offset!==0))throw err('CRM_WEBSITE_ORDER_KEY_INVALID_01695A2A',400);
+   const result=await (readWebsiteOrders||listProductionOrders01566)(scope,exact?{limit:2,offset:0,orderGroup:body.orderGroup,orderNumber:body.orderNumber}:{limit:20,offset},{crmSiteIds:siteIds});await check();
+   if(exact){if(result.total>1||result.items.length>1)throw err('CRM_WEBSITE_ORDER_AMBIGUOUS_01695A2A',409);if(result.items.some(item=>item.orderNumber!==body.orderNumber||String(item.sheetSync?.group)!==body.orderGroup||item.sheetSync?.status!=='synced'))throw err('CRM_WEBSITE_ORDER_MISMATCH_01695A2A',409);}
    return {...result,stage:'01694A3',enabled:true,readOnly:true,canEdit:env.CRM_TEST_WEBSITE_SHIPMENT_EDIT_ENABLED_01694A4==='true'};
   }
   if(operation==='np-sender-directory'&&method==='POST'){

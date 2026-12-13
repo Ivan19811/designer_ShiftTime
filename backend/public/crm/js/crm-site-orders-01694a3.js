@@ -1,6 +1,6 @@
-// 01695A1 · Website orders in the existing All orders page.
+// 01695A2A · Existing website shipment editor inside its matching CRM order.
 // Dark CRM-aligned styling for better readability.
-export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>true}){
+export function mountWebsiteShipment01695A2A(root,{orderGroup,orderNumber,read,save,signal,isCurrent=()=>true}){
  const THEME={
   bg:'#0b1220',
   panel:'#0f172a',
@@ -34,41 +34,21 @@ export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>t
   return b;
  };
 
- const details=el('details');
- details.className='crm-site-orders-01694a3';
- css(details,`border:1px solid ${THEME.border};border-radius:16px;padding:12px 14px 14px;margin-bottom:14px;flex-shrink:0;max-height:72vh;overflow:auto;background:linear-gradient(180deg, rgba(15,23,42,.98), rgba(17,24,39,.96));color:${THEME.text};box-shadow:inset 0 1px 0 rgba(255,255,255,.03),0 10px 30px rgba(0,0,0,.18);`);
-
- const summary=el('summary','Замовлення із сайту — готові посилки (TEST)');
- css(summary,`cursor:pointer;font-weight:800;font-size:15px;list-style:none;color:${THEME.text};display:flex;align-items:center;gap:10px;padding:6px 2px;`);
- details.append(summary);
-
- const note=el('p','Дані із замовлень PostgreSQL. Пакування не перераховується. Тут уточнюються лише параметри відправлення; створення ТТН поки заблоковане.');
- css(note,`font-size:12px;line-height:1.55;color:${THEME.muted};margin:8px 0 12px;padding:10px 12px;border-radius:12px;background:${THEME.accentSoft};border:1px solid rgba(20,184,166,.28);`);
- details.append(note);
-
- const controls=el('div');
- css(controls,'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;');
- const status=el('span');
- status.setAttribute('role','status');
- status.setAttribute('aria-live','polite');
- css(status,`margin-left:auto;min-height:36px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;background:${THEME.soft};border:1px solid ${THEME.border};color:${THEME.muted};font-size:12px;font-weight:700;`);
-
- let offset=0,total=0,busy=false,loaded=false,editing=null,canEdit=false;
- const reload=makeButton('Оновити',()=>load(offset),'primary');
- const prev=makeButton('Назад',()=>load(Math.max(0,offset-20)));
- const next=makeButton('Далі',()=>load(offset+20));
- prev.disabled=next.disabled=true;
- controls.append(reload,prev,next,status);
- details.append(controls);
- const list=css(el('div'),'display:grid;gap:10px;');
- details.append(list);
- root.prepend(details);
-
- const current=()=>!signal?.aborted&&isCurrent()&&details.isConnected;
+ const details=el('section');
+ details.className='crm-site-orders-01694a3 crm-site-shipment-inline-01695a2a';
+ details.setAttribute('aria-label','Уточнення відправлення '+orderNumber);
+ css(details,`border:1px solid ${THEME.border};border-radius:16px;padding:12px 14px 14px;min-width:0;background:linear-gradient(180deg, rgba(15,23,42,.98), rgba(17,24,39,.96));color:${THEME.text};`);
+ const controls=css(el('div'),'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;');
+ const heading=css(el('strong','Уточнення відправлення'),`color:${THEME.text};font-size:15px;flex:1 1 auto;`);
+ const status=el('span');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ css(status,`color:${THEME.muted};font-size:12px;overflow-wrap:anywhere;`);
+ let busy=false,editing=null,canEdit=false,disposed=false;
+ const reload=makeButton('Оновити',()=>load());
+ controls.append(heading,status,reload);details.append(controls);
+ const list=css(el('div'),'display:grid;gap:10px;min-width:0;');details.append(list);root.append(details);
+ const current=()=>!disposed&&!signal?.aborted&&isCurrent();
  function lock(){
   reload.disabled=busy||!!editing;
-  prev.disabled=busy||!!editing||offset===0;
-  next.disabled=busy||!!editing||offset+20>=total;
   for(const b of list.querySelectorAll('[data-site-edit]')) b.disabled=busy||!!editing;
   for(const b of details.querySelectorAll('button')) b.style.opacity=b.disabled?'.55':'';
  }
@@ -78,7 +58,7 @@ export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>t
   card.replaceChildren();
   const header=css(el('div'),'display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px;');
   const titleWrap=el('div');
-  const h3=el('h3',order.orderNumber);
+  const h3=el('h3',order.orderNumber+' · Уточнення відправлення');
   css(h3,`font-size:18px;font-weight:800;line-height:1.2;color:${THEME.white};margin:0 0 4px 0;`);
   const sub=el('div',new Date(order.createdAt).toLocaleString('uk-UA'));
   css(sub,`font-size:12px;color:${THEME.muted};font-weight:600;`);
@@ -188,7 +168,7 @@ export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>t
   async function submit(reset){
    if(!current()||busy) return;
    busy=true; lock();
-   actions.querySelectorAll('button').forEach(b=>b.disabled=true);
+   form.querySelectorAll('button').forEach(b=>b.disabled=true);
    form.querySelectorAll('input').forEach(i=>i.disabled=true);
    msg.textContent='Зберігаємо…'; msg.style.color=THEME.muted;
    try{
@@ -196,13 +176,14 @@ export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>t
     if(!reset){ body.description=desc.value.trim(); body.packages=rows.map(({packageId,inputs})=>({packageId,weightKg:Number(inputs[0].value),dimensionsCm:inputs.slice(1).map(i=>Number(i.value))})); }
     const updated=await save(body);
     if(!current()) return;
+    if(updated.orderNumber!==orderNumber||String(updated.sheetSync?.group)!==orderGroup||updated.sheetSync?.status!=='synced')throw Error('CRM_WEBSITE_ORDER_MISMATCH_01695A2A');
     editing=null; render(card,updated); status.textContent='Параметри відправлення збережено';
    }catch(e){
     if(current()){ msg.textContent='Не вдалося зберегти. ['+String(e.message||'ERROR')+']'; msg.style.color=THEME.danger; }
    }finally{
     busy=false;
     if(current()){
-     actions.querySelectorAll('button').forEach(b=>b.disabled=false);
+     form.querySelectorAll('button').forEach(b=>b.disabled=false);
      form.querySelectorAll('input').forEach(i=>i.disabled=false);
      lock();
     }
@@ -210,25 +191,19 @@ export function mountWebsiteOrders01694A3(root,{read,save,signal,isCurrent=()=>t
   }
  }
 
- async function load(at){
+ async function load(){
   if(!current()||busy||editing) return;
-  busy=true; lock();
-  status.textContent='Завантаження…';
-  list.replaceChildren();
+  busy=true; lock();status.textContent='Завантаження…';list.replaceChildren();
   try{
-   const d=await read(at);
-   if(!current()) return;
-   loaded=true; offset=d.offset; total=d.total; canEdit=d.canEdit===true;
-   if(!d.enabled){
-    status.textContent='Не підключено: вкажіть ID тестового сайту на Render (CRM_TEST_WEBSITE_SITE_IDS_01694A3).';
-    return;
-   }
-   status.textContent=d.total?`${d.offset+1}–${Math.min(d.offset+d.items.length,d.total)} із ${d.total}`:'Замовлень із тестового сайту немає';
-   d.items.forEach(show);
-  }catch(e){
-   if(current()) status.textContent='Не вдалося завантажити замовлення сайту. ['+String(e.message||'ERROR')+']';
-  }finally{ busy=false; if(current()) lock(); }
+   const d=await read(orderGroup,orderNumber);if(!current())return;
+   canEdit=d.canEdit===true;
+   if(!d.enabled){status.textContent='Доступ до замовлень сайту не налаштовано (TEST).';return;}
+   if(d.total!==d.items.length||d.items.length>1||d.items.some(o=>o.orderNumber!==orderNumber||String(o.sheetSync?.group)!==orderGroup||o.sheetSync?.status!=='synced'))throw Error('CRM_WEBSITE_ORDER_MISMATCH_01695A2A');
+   if(!d.items.length){status.textContent='Не знайдено пов’язаного замовлення за AW і номером сайту.';return;}
+   status.textContent='';show(d.items[0]);
+  }catch(e){if(current())status.textContent='Не вдалося завантажити посилки. ['+String(e.message||'ERROR')+']';}
+  finally{busy=false;if(current())lock();}
  }
- details.addEventListener('toggle',()=>{ if(details.open&&!loaded) void load(0); },{signal});
- return details;
+ void load();
+ return {element:details,isBusy:()=>busy||!!editing,dispose:()=>{disposed=true;}};
 }
