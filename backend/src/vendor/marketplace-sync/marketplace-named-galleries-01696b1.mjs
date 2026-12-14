@@ -1,3 +1,4 @@
+import {smartFolders} from './marketplace-smart-media-01696b12.mjs';
 // 01696B1 · named galleries use existing store-scoped media IDs. No image copies.
 export const NAMED_GALLERY_FIELD='namedGalleries01696B1';
 export const MAX_GALLERIES=32, MAX_GALLERY_IMAGES=50;
@@ -11,7 +12,7 @@ export function normalizeNamedGalleries(value){
   const name=galleryName(raw.name);if(!name)continue;
   const typeId=galleryTypeId(name);if(seen.has(typeId))continue;seen.add(typeId);
   const mediaIds=[...new Set(arr(raw.mediaIds).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>v&&v.length<=240))].slice(0,MAX_GALLERY_IMAGES);
-  out.push({typeId,name,mediaIds});if(out.length===MAX_GALLERIES)break;
+  const folders=smartFolders(raw.folders);out.push({typeId,name,mediaIds,...(folders.length?{folders}:{})});if(out.length===MAX_GALLERIES)break;
  }return out;
 }
 export function listNamedGalleryTypes(state={},draft=[]){
@@ -23,6 +24,6 @@ export function validateNamedGalleries(value,state){
  const fail=message=>{throw Object.assign(new Error(message),{statusCode:400});};
  if(!Array.isArray(value)||value.length>MAX_GALLERIES)fail('Некоректний список додаткових галерей.');
  const ids=new Set(arr(state?.media).filter(m=>m.kind==='image').map(m=>m.id)),seen=new Set();
- for(const g of value){if(!g||typeof g.name!=='string'||!galleryName(g.name)||g.name.length>100||g.typeId!==galleryTypeId(g.name)||seen.has(g.typeId)||!Array.isArray(g.mediaIds)||g.mediaIds.length>MAX_GALLERY_IMAGES||g.mediaIds.some(id=>typeof id!=='string'||!ids.has(id))||new Set(g.mediaIds).size!==g.mediaIds.length)fail('Некоректна галерея або зображення відсутнє в медіатеці цього магазину.');seen.add(g.typeId);}
+ for(const g of value){if(!g||typeof g.name!=='string'||!galleryName(g.name)||g.name.length>100||g.typeId!==galleryTypeId(g.name)||seen.has(g.typeId)||!Array.isArray(g.mediaIds)||g.mediaIds.length>MAX_GALLERY_IMAGES||g.mediaIds.some(id=>typeof id!=='string'||!ids.has(id))||new Set(g.mediaIds).size!==g.mediaIds.length)fail('Некоректна галерея або зображення відсутнє в медіатеці цього магазину.');if(Object.hasOwn(g,'folders')&&(!Array.isArray(g.folders)||g.folders.length>64||smartFolders(g.folders).length!==g.folders.length||new Set(g.folders.map(f=>f.kind)).size>1))fail('Некоректні тематичні папки.');seen.add(g.typeId);}
  return normalizeNamedGalleries(value);
 }

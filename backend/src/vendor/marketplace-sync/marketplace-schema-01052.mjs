@@ -1,3 +1,4 @@
+import {SMART_FIELD,smartMedia} from './marketplace-smart-media-01696b12.mjs';
 import {normalizeNamedGalleries} from './marketplace-named-galleries-01696b1.mjs';
 import {normalizeDelivery01547} from './marketplace-shipping-fields-01547.mjs';
 // 01052 · Marketplace canonical data schema.
@@ -246,6 +247,7 @@ export function createMarketplaceMedia01052(input={}){
     fileName: cleanString(input.fileName),
     sortOrder: cleanNumber(input.sortOrder, 0),
     metadata: cleanObject(input.metadata),
+    ...(input[SMART_FIELD]?{[SMART_FIELD]:smartMedia(input[SMART_FIELD])}:{}),
     createdAt: cleanString(input.createdAt) || t,
     updatedAt: cleanString(input.updatedAt) || t
   };

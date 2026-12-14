@@ -1,0 +1,41 @@
+// Virtual collections over existing store-scoped Media IDs. No file copies.
+export const SMART_FIELD='smartMedia01696B12';
+export const TOPICS_FIELD='smartTopics01696B12';
+const arr=x=>Array.isArray(x)?x:[];
+const clean=x=>typeof x==='string'?x.normalize('NFKC').trim().replace(/\s+/g,' ').slice(0,100):'';
+export const topicKey=x=>clean(x).toLocaleLowerCase('uk');
+const uniqueTopics=xs=>[...new Map(arr(xs).filter(x=>typeof x==='string'&&clean(x)).map(x=>[topicKey(x),clean(x)])).values()];
+export const topicNames=xs=>uniqueTopics(xs).slice(0,64);
+const topicRegistry=(state,names)=>({...state.settings,[TOPICS_FIELD]:uniqueTopics([...arr(state.settings?.[TOPICS_FIELD]),...names]).slice(0,2000)});
+export function smartMedia(x={}){x=x||{};return {kind:['photo','sketch'].includes(x.kind)?x.kind:'',title:clean(x.title),number:clean(x.number),topics:topicNames(x.topics),visible:x.visible!==false,relatedIds:[...new Set(arr(x.relatedIds).filter(id=>typeof id==='string'&&id&&id.length<=240))].slice(0,32)};}
+export function smartFolders(xs){const out=new Map();for(const x of arr(xs)){if(!x||!['photo','sketch'].includes(x.kind)||!clean(x.topic))continue;const k=x.kind+':'+topicKey(x.topic);if(!out.has(k))out.set(k,{kind:x.kind,topic:clean(x.topic)});}return [...out.values()].slice(0,64);}
+export const folderKey=x=>x.kind+':'+topicKey(x.topic);
+export function listTopics(state={},kind=''){const attrs=new Set(arr(state.attributes).filter(a=>/темати|привід|свято|одержувач|кому|theme|occasion|recipient/i.test(String(a.name||'')+' '+String(a.key||''))).map(a=>a.id));const names=[...arr(state.settings?.[TOPICS_FIELD]),...arr(state.attributeValues).filter(v=>attrs.has(v.attributeId)).map(v=>clean(v.label||v.value)).filter(Boolean)];for(const m of arr(state.media)){const s=smartMedia(m[SMART_FIELD]);if(!kind||s.kind===kind)names.push(...s.topics);}for(const e of [...arr(state.products),...arr(state.variants)])for(const g of arr(e.namedGalleries01696B1))for(const f of smartFolders(g.folders))if(!kind||f.kind===kind)names.push(f.topic);return uniqueTopics(names).sort((a,b)=>a.localeCompare(b,'uk'));}
+export function galleryIds(g,state={}){const direct=arr(g?.mediaIds),folders=smartFolders(g?.folders);const ids=new Set(direct);if(!folders.length)return [...ids];for(const m of arr(state.media).slice().sort((a,b)=>(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)||String(a.id).localeCompare(String(b.id)))){const s=smartMedia(m[SMART_FIELD]);if(m.kind==='image'&&s.visible&&folders.some(f=>f.kind===s.kind&&s.topics.some(t=>topicKey(t)===topicKey(f.topic))))ids.add(m.id);}return [...ids];}
+export function smartUsage(id,state){const m=arr(state.media).find(x=>x.id===id);const s=smartMedia(m?.[SMART_FIELD]);return !!(s.kind||s.topics.length||arr(state.media).some(x=>smartMedia(x[SMART_FIELD]).relatedIds.includes(id))||[...arr(state.products),...arr(state.variants)].some(e=>arr(e.namedGalleries01696B1).some(g=>galleryIds(g,state).includes(id))));}
+export function validateSmartMedia(raw,state,id,kind){const fail=()=>{throw Object.assign(new Error('Некоректні тематичні дані або пов’язане зображення.'),{statusCode:400});};if(!raw||typeof raw!=='object'||Array.isArray(raw)||!['','photo','sketch'].includes(raw.kind)||typeof raw.title!=='string'||raw.title.length>100||typeof raw.number!=='string'||raw.number.length>100||typeof raw.visible!=='boolean'||!Array.isArray(raw.topics)||raw.topics.length>64||raw.topics.some(t=>typeof t!=='string'||!clean(t)||t.length>100)||!Array.isArray(raw.relatedIds)||raw.relatedIds.length>32||raw.relatedIds.some(x=>x===id||!arr(state.media).some(m=>m.id===x&&m.kind==='image'))||kind!=='image'||(raw.topics.length&&!raw.kind))fail();if(raw.number.trim()&&arr(state.media).some(m=>m.id!==id&&topicKey(smartMedia(m[SMART_FIELD]).number)===topicKey(raw.number)))throw Object.assign(new Error('Цей номер рисунка вже використовується.'),{statusCode:409});return smartMedia(raw);}
+export function assignFolders(raw,folders){const next=smartMedia(raw),fs=smartFolders(folders);if(!fs.length)return next;const kind=fs[0].kind;if(fs.some(f=>f.kind!==kind)||next.kind&&next.kind!==kind)throw new Error('Тип зображення не збігається з типом підключеної папки.');return {...next,kind,topics:topicNames([...next.topics,...fs.map(f=>f.topic)])};}
+
+export function selectSmartMedia(state={}, {kind='',topics=[],match='any',query='',includeHidden=false}={}){const keys=topicNames(topics).map(topicKey),q=topicKey(query);return arr(state.media).filter(m=>{const s=smartMedia(m[SMART_FIELD]),ts=s.topics.map(topicKey);return m.kind==='image'&&!!s.kind&&(includeHidden||s.visible)&&(!kind||s.kind===kind)&&(!keys.length||(match==='all'?keys.every(k=>ts.includes(k)):keys.some(k=>ts.includes(k))))&&(!q||[s.title,s.number,m.fileName,m.alt,...s.topics].some(x=>topicKey(x).includes(q)));});}
+// Narrow, revision-checked operations: never replace arbitrary catalog fields.
+export function applySmartMediaCommand(state,input,now=new Date().toISOString()){
+ const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode});};
+ if(!input||input.mode!=='smart-media-01696B12'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail('Некоректна операція медіатеки.');
+ if(Number(state.revision)!==input.expectedRevision)fail('Медіатеку змінено в іншому вікні. Оновіть дані та повторіть.',409);
+ if(input.action==='update'){
+  if(!Array.isArray(input.updates)||!input.updates.length||input.updates.length>500||new Set(input.updates.map(x=>x?.id)).size!==input.updates.length)fail('Некоректний список зображень (1–500).');
+  const byId=new Map(arr(state.media).map(m=>[m.id,m])),changes=new Map();
+  for(const x of input.updates){const m=byId.get(x?.id);if(!m)fail('Фото не знайдено в цьому магазині.',404);const data=validateSmartMedia(x.value,state,m.id,m.kind);changes.set(m.id,{...m,[SMART_FIELD]:data,updatedAt:now});}
+  const media=arr(state.media).map(m=>changes.get(m.id)||m),nums=new Set();for(const m of media){const n=topicKey(smartMedia(m[SMART_FIELD]).number);if(n&&nums.has(n))fail('Номер рисунка вже використовується.',409);if(n)nums.add(n);}return {snapshot:{...state,media,settings:topicRegistry(state,[...changes.values()].flatMap(m=>smartMedia(m[SMART_FIELD]).topics))},changed:changes.size};
+ }
+ if(input.action==='create-topic'){const name=clean(input.name);if(!name||typeof input.name!=='string'||input.name.length>100)fail('Вкажіть назву тематики.');if(arr(state.settings?.[TOPICS_FIELD]).length>=2000)fail('Досягнуто ліміту тематик.');return {snapshot:{...state,settings:topicRegistry(state,[name])},changed:1};}
+ if(input.action==='rename'){
+  const old=topicKey(input.from),to=clean(input.to),nextKey=topicKey(to);if(!old||!nextKey||typeof input.to!=='string'||input.to.length>100)fail('Вкажіть коректну назву тематики.');
+  const known=[...arr(state.settings?.[TOPICS_FIELD]),...arr(state.media).flatMap(m=>smartMedia(m[SMART_FIELD]).topics),...[...arr(state.products),...arr(state.variants)].flatMap(e=>arr(e.namedGalleries01696B1).flatMap(g=>smartFolders(g.folders).map(f=>f.topic)))];
+  if(!known.some(t=>topicKey(t)===old))fail('Тематику не знайдено.',404);if(old!==nextKey&&known.some(t=>topicKey(t)===nextKey))fail('Така тематика вже існує. Оберіть іншу назву.',409);
+  let changed=0;const media=arr(state.media).map(m=>{const x=smartMedia(m[SMART_FIELD]);if(!x.topics.some(t=>topicKey(t)===old))return m;changed++;return {...m,[SMART_FIELD]:{...x,topics:topicNames(x.topics.map(t=>topicKey(t)===old?to:t))},updatedAt:now};});
+  const renameGalleries=xs=>arr(xs).map(e=>{let touched=false;const gs=arr(e.namedGalleries01696B1).map(g=>{const fs=smartFolders(g.folders);if(!fs.some(f=>topicKey(f.topic)===old))return g;touched=true;return {...g,folders:smartFolders(fs.map(f=>topicKey(f.topic)===old?{...f,topic:to}:f))};});if(!touched)return e;changed++;return {...e,namedGalleries01696B1:gs,updatedAt:now};});
+  return {snapshot:{...state,media,settings:{...state.settings,[TOPICS_FIELD]:uniqueTopics([...arr(state.settings?.[TOPICS_FIELD]).map(t=>topicKey(t)===old?to:t),to])},products:renameGalleries(state.products),variants:renameGalleries(state.variants)},changed};
+ }
+ fail('Невідома операція медіатеки.');
+}

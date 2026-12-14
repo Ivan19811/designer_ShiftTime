@@ -85,7 +85,7 @@ import {verifyDelegatedUploadOwner01621} from './delegated-media-owner-01621.mjs
 import {registerUser01084,loginUser01084,createSessionForUser01581,activatePasswordForUser01084,revokeSession01084,revokeAllUserSessions01084} from './auth-service-01084.mjs';
 import {applyCors,sendJson,sendNoContent,readJson,readBuffer,requestId} from './http-utils.mjs';
 import {readSitePublishingJson01609C} from './site-publish-upload-01609c.mjs';
-import {commitSelectiveProducts01626,loadSnapshot,replaceSnapshot,resetSnapshot,atomicCatalogEdit01606D,bulkSetProductStatus01523,previewProductReplacement01528,executeProductReplacement01528,listResource,getResource,createResource,updateResource,deleteResource,getSeo,updateSeo,RESOURCE_PATHS_01071} from './commerce-snapshot-service.mjs';
+import {commitSmartMedia01696B12,commitSelectiveProducts01626,loadSnapshot,replaceSnapshot,resetSnapshot,atomicCatalogEdit01606D,bulkSetProductStatus01523,previewProductReplacement01528,executeProductReplacement01528,listResource,getResource,createResource,updateResource,deleteResource,getSeo,updateSeo,RESOURCE_PATHS_01071} from './commerce-snapshot-service.mjs';
 import {resolveCategoryPath01490,previewCategoryMerge01490,executeCategoryMerge01490} from './marketplace-category-identity-01490.mjs';
 import {getAuthorizedPlatformSnapshot,createAuthorizedWorkspace,createAuthorizedStore} from './platform-service.mjs';
 import {storeSiteLinksView01625,changeStoreSiteLink01625} from './store-site-links-service-01625.mjs';
@@ -1255,6 +1255,14 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(p[3]==='atomic-catalog'&&p.length===4&&req.method==='POST'){
     const input=await readJson(req,{limit:8*1024*1024});
     if(input?.mode===FAST_MODE)return commitFastEditorRequest01624H(input);
+    if(input?.mode==='smart-media-01696B12'){
+      if(input.action==='rename'&&scope.role!=='owner')throw Object.assign(new Error('Перейменування тематики доступне власнику магазину.'),{statusCode:403});
+      if(!['rename','update','create-topic'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
+      const mediaDecision=await inspectProtectedAccess01600(scope,session.userId,{permission:'shop.products.edit',siteId:'',legacy:'write',delegatedModuleRoute:!!delegatedProductLevels01621?.marketplace});
+      assertLegacyForUnmanaged01600(scope,mediaDecision);
+      if(delegatedProductLevels01621?.marketplace==='edit')assertDelegatedCatalogOperation01621(delegatedProductLevels01621,'media','update',{});
+      return sendJson(res,200,await commitSmartMedia01696B12({...scope,userId:session.userId},input));
+    }
     const plan=normalizeCatalogOperations01606D(input);
     // Inspect each distinct base permission from the authenticated DB. The initial read
     // permission for this endpoint does not authorize any mutations by itself.
