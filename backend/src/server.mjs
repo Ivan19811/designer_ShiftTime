@@ -1256,8 +1256,8 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const input=await readJson(req,{limit:8*1024*1024});
     if(input?.mode===FAST_MODE)return commitFastEditorRequest01624H(input);
     if(input?.mode==='smart-media-01696B12'){
-      if(input.action==='rename'&&scope.role!=='owner')throw Object.assign(new Error('Перейменування тематики доступне власнику магазину.'),{statusCode:403});
-      if(!['rename','update','create-topic'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
+      if(['rename','connect-library','disconnect-library'].includes(input.action)&&scope.role!=='owner')throw Object.assign(new Error('Керування тематичними бібліотеками доступне власнику магазину.'),{statusCode:403});
+      if(!['rename','update','create-topic','connect-library','disconnect-library'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
       const mediaDecision=await inspectProtectedAccess01600(scope,session.userId,{permission:'shop.products.edit',siteId:'',legacy:'write',delegatedModuleRoute:!!delegatedProductLevels01621?.marketplace});
       assertLegacyForUnmanaged01600(scope,mediaDecision);
       if(delegatedProductLevels01621?.marketplace==='edit')assertDelegatedCatalogOperation01621(delegatedProductLevels01621,'media','update',{});
