@@ -1,3 +1,4 @@
+import {loadAuthorizedStorageReferenceState01210,collectStorageReferences01210} from './storage-reference-resolvers-01210.mjs';
 import {startWebsiteSync01695A2} from './crm-website-sync-01695a2.mjs';
 import {publicShopCart01694A5} from './published-shop-cart-01694a5.mjs';
 import {createDeliverySettings01693B} from './crm-delivery-settings-01693b.mjs';
@@ -1261,11 +1262,20 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const input=await readJson(req,{limit:8*1024*1024});
     if(input?.mode===FAST_MODE)return commitFastEditorRequest01624H(input);
     if(input?.mode==='smart-media-01696B12'){
-      if(['rename','connect-library','disconnect-library'].includes(input.action)&&scope.role!=='owner')throw Object.assign(new Error('Керування тематичними бібліотеками доступне власнику магазину.'),{statusCode:403});
-      if(!['rename','update','create-topic','connect-library','disconnect-library'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
+      if(['rename','connect-library','disconnect-library','delete-images'].includes(input.action)&&scope.role!=='owner')throw Object.assign(new Error(input.action==='delete-images'?'Видалення фото з прив’язками доступне власнику магазину.':'Керування тематичними бібліотеками доступне власнику магазину.'),{statusCode:403});
+      if(!['rename','update','create-topic','connect-library','disconnect-library','delete-images'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
+      if(input.action==='delete-images'){for(const permission of ['builder.media.delete','shop.products.delete']){const decision=await inspectProtectedAccess01600(scope,session.userId,{permission,siteId:'',legacy:'write'});assertLegacyForUnmanaged01600(scope,decision);}}
       const mediaDecision=await inspectProtectedAccess01600(scope,session.userId,{permission:'shop.products.edit',siteId:'',legacy:'write',delegatedModuleRoute:!!delegatedProductLevels01621?.marketplace});
       assertLegacyForUnmanaged01600(scope,mediaDecision);
       if(delegatedProductLevels01621?.marketplace==='edit')assertDelegatedCatalogOperation01621(delegatedProductLevels01621,'media','update',{});
+      if(input.action==='delete-images'&&input.preview===true){
+        const snapshot=await loadSnapshot(scope);if(Number(snapshot.revision)!==input.expectedRevision)throw Object.assign(new Error('Медіатеку змінено. Оновіть дані.'),{statusCode:409});
+        if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>1000||input.ids.some(id=>typeof id!=='string'))throw Object.assign(new Error('Некоректний список фото.'),{statusCode:400});
+        const ids=new Set(input.ids),selected=(snapshot.media||[]).filter(m=>ids.has(m.id)&&m.kind==='image');if(selected.length!==ids.size)throw Object.assign(new Error('Список фото змінився.'),{statusCode:409});
+        const inventory=await loadAuthorizedStorageReferenceState01210(scope);const assetIds=new Set(),keys=new Set();for(const m of selected)for(const ref of collectStorageReferences01210(m)){if(ref.assetId)assetIds.add(ref.assetId);if(ref.objectKey)keys.add(ref.objectKey);}
+        const refs=inventory.references.filter(ref=>ref.siteId&&(assetIds.has(ref.assetId)||keys.has(ref.objectKey)));const sites=[...new Map(refs.map(ref=>[ref.siteId,ref.siteName||ref.siteId])).values()];
+        return sendJson(res,200,{sites,referenceCount:refs.length,revision:snapshot.revision,physicalRetained:true});
+      }
       return sendJson(res,200,await commitSmartMedia01696B12({...scope,userId:session.userId},input));
     }
     const plan=normalizeCatalogOperations01606D(input);

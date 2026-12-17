@@ -76,6 +76,21 @@ export function applySmartMediaCommand(state,input,now=new Date().toISOString())
  const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode});};
  if(!input||input.mode!=='smart-media-01696B12'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail('Некоректна операція медіатеки.');
  if(Number(state.revision)!==input.expectedRevision)fail('Медіатеку змінено в іншому вікні. Оновіть дані та повторіть.',409);
+ if(input.action==='delete-images'){
+  if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>1000||input.ids.some(id=>typeof id!=='string'||!id)||input.confirmed!==true)fail('Потрібне підтвердження видалення зображень.');
+  const ids=new Set(input.ids), selected=arr(state.media).filter(m=>ids.has(m.id));
+  if(selected.length!==ids.size||selected.some(m=>m.kind!=='image'))fail('Список зображень змінився. Оновіть медіатеку.',409);
+  const without=xs=>arr(xs).filter(id=>!ids.has(id));
+  const cleanEntity=e=>{let next=e;const set=(key,value)=>{if(JSON.stringify(e[key])!==JSON.stringify(value))next={...next,[key]:value};};
+   for(const key of ['primaryMediaId','imageMediaId','imageSecondaryMediaId','mediaId'])if(ids.has(e[key]))set(key,'');
+   for(const key of ['mediaIds','galleryMediaIds01650'])if(Array.isArray(e[key]))set(key,without(e[key]));
+   if(Array.isArray(e.namedGalleries01696B1))set('namedGalleries01696B1',e.namedGalleries01696B1.map(g=>({...g,mediaIds:without(g.mediaIds)})));
+   return next===e?e:{...next,updatedAt:now};};
+  const next={...state,media:arr(state.media).filter(m=>!ids.has(m.id)).map(m=>{const s=smartMedia(m[SMART_FIELD]);return s.relatedIds.some(id=>ids.has(id))?{...m,[SMART_FIELD]:{...s,relatedIds:without(s.relatedIds)},updatedAt:now}:m;})};
+  for(const key of ['products','variants','categories','attributeValues','collections'])next[key]=arr(state[key]).map(cleanEntity);
+  if(ids.has(state.seo?.openGraph?.defaultImageMediaId))next.seo={...state.seo,openGraph:{...state.seo.openGraph,defaultImageMediaId:''}};
+  return {snapshot:next,changed:ids.size};
+ }
  if(input.action==='disconnect-library'){
   const id=input.attributeId,u=folderUse(state,id);if(u.photos||u.galleries)fail('Бібліотека містить зображення або підключена до галереї.',409);
   return {snapshot:{...state,settings:{...state.settings,[LIBRARIES_FIELD]:arr(state.settings?.[LIBRARIES_FIELD]).filter(x=>x!==id)}},changed:1};
