@@ -85,11 +85,84 @@ export function validateSmartMedia(raw,state,id,kind){const fail=()=>{throw Obje
 export function assignFolders(raw,folders){const next=smartMedia(raw),fs=smartFolders(folders);if(!fs.length)return next;const kind=fs[0].kind;if(fs.some(f=>f.kind!==kind)||next.kind&&next.kind!==kind)throw new Error('Тип зображення не збігається з типом підключеної папки.');const topics=uniqueTopics([...next.topics,...fs.map(f=>f.topic)]);if(topics.length>64)throw Error('Максимум 64 тематики для одного зображення.');return {...next,kind,topics};}
 
 export function selectSmartMedia(state={}, {kind='',topics=[],match='any',query='',includeHidden=false}={}){const keys=topicNames(topics).map(topicKey),q=topicKey(query);return arr(state.media).filter(m=>{const s=smartMedia(m[SMART_FIELD]),ts=s.topics.map(topicKey);return m.kind==='image'&&!!s.kind&&(includeHidden||s.visible)&&(!kind||s.kind===kind)&&(!keys.length||(match==='all'?keys.every(k=>ts.includes(k)):keys.some(k=>ts.includes(k))))&&(!q||[s.title,s.number,m.fileName,m.alt,...s.topics.map(t=>topicLabel(state,t))].some(x=>topicKey(x).includes(q)));});}
+// C1: duplicate identity uses stored upload fingerprints or the very same image URL.
+// No filename/dimension matching, network scan, or similarity-based automatic deletion.
+function duplicateKeysC1(m){
+ if(m?.kind!=='image')return [];
+ const d=m.metadata||{},keys=[],hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/i.test(x)?x.toLowerCase():'';
+ const h=hash(d.assetHash),s=hash(d.sourceAssetHash);
+ if(h)keys.push('bytes:'+h);
+ if(s&&Number(d.sourceSize)>0)keys.push('original:'+s+':'+Number(d.sourceSize));
+ if(typeof m.url==='string'&&m.url.trim())keys.push('url:'+m.url.trim());
+ return keys;
+}
+export function duplicateGroupsC1(state,ids=null){
+ const filter=ids===null?null:new Set(ids),images=arr(state.media).filter(m=>m.kind==='image'&&(!filter||filter.has(m.id)));
+ const parent=images.map((_,i)=>i),seen=new Map();
+ const root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+ images.forEach((m,i)=>{for(const key of duplicateKeysC1(m)){if(seen.has(key))parent[root(i)]=root(seen.get(key));else seen.set(key,i);}});
+ const groups=new Map();images.forEach((m,i)=>{const k=root(i);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(m);});
+ const quality=m=>Number(m.width||0)*Number(m.height||0);
+ return [...groups.values()].filter(g=>g.length>1).map(g=>g.sort((a,b)=>quality(b)-quality(a)||(Number(b.metadata?.size)||0)-(Number(a.metadata?.size)||0)||String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id).localeCompare(String(b.id))));
+}
+function mergeDuplicatesC1(state,input,now){
+ const fail=(msg,statusCode=400)=>{throw Object.assign(new Error(msg),{statusCode});};
+ if(input.confirmed!==true||!Array.isArray(input.groups)||!input.groups.length||input.groups.length>500)fail('Потрібне підтвердження груп об’єднання.');
+ const all=new Set(),replacements=new Map(),keepers=new Map(),byId=new Map(arr(state.media).map(m=>[m.id,m]));
+ let count=0;
+ for(const g of input.groups){
+  if(!g||typeof g.keepId!=='string'||!Array.isArray(g.ids)||g.ids.length<2||!g.ids.includes(g.keepId)||g.ids.some(id=>typeof id!=='string'||!id||all.has(id))||new Set(g.ids).size!==g.ids.length)fail('Некоректний склад групи дублікатів.');
+  count+=g.ids.length;if(count>1000)fail('Максимум 1000 фото за одну операцію.');
+  for(const id of g.ids)all.add(id);
+  const rows=g.ids.map(id=>byId.get(id));
+  if(rows.some(m=>!m||m.kind!=='image')||duplicateGroupsC1({media:rows})[0]?.length!==rows.length)fail('Фото не є підтвердженими дублікатами або список змінився.',409);
+  const keep=byId.get(g.keepId),ordered=[keep,...rows.filter(m=>m!==keep)],smart=ordered.map(m=>smartMedia(m[SMART_FIELD]));
+  const kinds=new Set(smart.map(s=>s.kind).filter(Boolean));
+  const visibility=new Set(smart.filter(s=>s.kind).map(s=>s.visible));
+  if(kinds.size>1)fail('Не можна автоматично об’єднати фото та виробничий ескіз. Спочатку узгодьте тип.',409);
+  if(visibility.size>1)fail('У групі різна видимість. Спочатку узгодьте видимість фото.',409);
+  const topics=uniqueTopics(smart.flatMap(s=>s.topics)),products=productIds(ordered.flatMap(m=>mediaProductIds(state,m)));
+  if(topics.length>64||products.length>500)fail('Об’єднані прив’язки перевищують ліміт (64 тематики або 500 товарів).',409);
+  for(const m of ordered.slice(1))replacements.set(m.id,keep.id);
+  // Keep the chosen record and original binary metadata. A blank title/number inherits the first non-empty value.
+  keepers.set(keep.id,{...keep,[SMART_FIELD]:{...smart[0],kind:[...kinds][0]||'',visible:[...visibility][0]??smart[0].visible,title:smart.find(s=>s.title)?.title||'',number:smart.find(s=>s.number)?.number||'',topics,productIds:products,relatedIds:smart.flatMap(s=>s.relatedIds)},updatedAt:now});
+ }
+ const remap=id=>replacements.get(id)||id;
+ const remapArray=xs=>[...new Set(xs.map(remap))];
+ // Only canonical media-id fields; historical orders, direct site URLs and binary asset records are not mutated.
+ function rewrite(value){
+  if(Array.isArray(value)){let changed=false;const next=value.map(v=>{const n=rewrite(v);if(n!==v)changed=true;return n;});return changed?next:value;}
+  if(!value||typeof value!=='object')return value;
+  let out=value;
+  for(const [key,v] of Object.entries(value)){
+   let n=v;
+   if(typeof v==='string'&&/(?:^mediaId$|MediaId$)/.test(key))n=remap(v);
+   else if(Array.isArray(v)&&/(?:^mediaIds$|MediaIds(?:\d+)?$)/.test(key)&&v.some(id=>replacements.has(id)))n=remapArray(v);
+   else if(v&&typeof v==='object')n=rewrite(v);
+   if(n!==v){if(out===value)out={...value};out[key]=n;}
+  }
+  return out;
+ }
+ const next={...state,media:arr(state.media).filter(m=>!replacements.has(m.id)).map(m=>{
+  const base=keepers.get(m.id)||m,sm=base[SMART_FIELD];
+  if(!sm)return base;
+  const related=remapArray(arr(sm.relatedIds)).filter(id=>id!==m.id);
+  if(related.length>32)fail('Об’єднані пов’язані зображення перевищують ліміт 32.',409);
+  return keepers.has(m.id)||JSON.stringify(related)!==JSON.stringify(arr(sm.relatedIds))?{...base,[SMART_FIELD]:{...sm,relatedIds:related},updatedAt:now}:base;
+ })};
+ for(const key of ['products','variants','categories','attributeValues','collections','attributes','filters','recommendations','feeds'])if(Array.isArray(state[key]))next[key]=state[key].map(e=>{const n=rewrite(e);return n===e?e:{...n,updatedAt:now};});
+ for(const key of ['seo','settings'])if(state[key])next[key]=rewrite(state[key]);
+ // Revalidate the merged metadata against the final media set, not the deleted copies.
+ for(const id of keepers.keys()){const m=next.media.find(x=>x.id===id);validateSmartMedia(m[SMART_FIELD],next,id,m.kind);}
+ return {snapshot:next,changed:replacements.size};
+}
+
 // Narrow, revision-checked operations: never replace arbitrary catalog fields.
 export function applySmartMediaCommand(state,input,now=new Date().toISOString()){
  const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode});};
  if(!input||input.mode!=='smart-media-01696B12'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail('Некоректна операція медіатеки.');
  if(Number(state.revision)!==input.expectedRevision)fail('Медіатеку змінено в іншому вікні. Оновіть дані та повторіть.',409);
+ if(input.action==='merge-duplicates')return mergeDuplicatesC1(state,input,now);
  if(input.action==='save-text-library'){const records=validateTextsC(state,input.records);return {snapshot:{...state,settings:{...state.settings,[TEXT_FIELD_C]:records}},changed:records.length};}
  if(input.action==='delete-images'){
   if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>1000||input.ids.some(id=>typeof id!=='string'||!id)||input.confirmed!==true)fail('Потрібне підтвердження видалення зображень.');
