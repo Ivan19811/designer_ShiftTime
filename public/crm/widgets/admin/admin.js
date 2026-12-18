@@ -1,10 +1,11 @@
+import {logCrm01587} from '../../js/crm-all-log-01587.js';
 // /frontend/widgets/admin/admin.js
 // Логіка сторінки адміна: таби, live-таблиця користувачів, ролі, видимість, підключення Theme UI
 
 /* ============================ КОНСТАНТИ ================================== */
 
 // 01581 · Server permissions are authoritative; legacy GAS roles are not identities.
-import {getCrmAuthToken01581,getCrmAuthScope01581} from './auth.js';
+import {getCrmAuthToken01581,getCrmAuthScope01581,getCurrentUser} from './auth.js';
 import {t01581 as t} from '../../js/i18n/uk-01581.js';
 const apiBase=()=>String(window.ST_SSO_API_BASE_01581||location.origin+'/api/v1').replace(/\/$/,'');
 async function protectedAdmin01581(path,method='GET',body){
@@ -14,16 +15,6 @@ async function protectedAdmin01581(path,method='GET',body){
 }
 
 
-// Канонічні ролі (для демо і селектів у “Видимість”)
-const DEFAULT_ROLES = [
-  { key: 'owner', name:'owner',perms:['admin.view','admin.users.manage'] },
-  { key: 'admin', name:'admin',perms:['admin.view','admin.users.manage'] },
-  { key: 'manager', name:'manager',perms:['orders.write','catalog.write'] },
-  { key: 'viewer', name:'viewer',perms:[] },
-];
-
-// Ключ для localStorage (матриця видимості)
-const LS_VIS_MATRIX = 'st_visibility_matrix';
 
 /* ============================ УТИЛІТИ ==================================== */
 
@@ -177,42 +168,6 @@ function setupRolesTab(root){
   });
 }
 
-/* ============================ ВИДИМІСТЬ =================================== */
-
-function fillRoleSelects(root){
-  const options = DEFAULT_ROLES.map(r => `<option value="${r.key}">${r.name}</option>`).join('');
-  root.querySelectorAll('.admin-role-select').forEach(sel => { sel.innerHTML = options; });
-}
-
-function readVisibilityMatrix(){
-  try { return JSON.parse(localStorage.getItem(LS_VIS_MATRIX) || '{}'); }
-  catch { return {}; }
-}
-function writeVisibilityMatrix(m){ localStorage.setItem(LS_VIS_MATRIX, JSON.stringify(m || {})); }
-
-function setupVisibilityTab(root){
-  fillRoleSelects(root);
-
-  root.addEventListener('click', (e) => {
-    const btn = e.target.closest('.admin-toggle-visibility');
-    if (!btn) return;
-
-    const wrap = btn.closest('.item, .flex, div');
-    const sel  = wrap?.querySelector('.admin-role-select');
-    const role = sel?.value || 'user';
-    const key  = btn.getAttribute('data-key');
-    if (!key) return;
-
-    const matrix = readVisibilityMatrix();
-    matrix[key] = matrix[key] || {};
-    matrix[key][role] = !matrix[key][role];
-    writeVisibilityMatrix(matrix);
-
-    // простий візуальний фідбек
-    btn.classList.toggle('btn-primary');
-  });
-}
-
 /* ============================ THEME UI ==================================== */
 /** УНІВЕРСАЛЬНИЙ динамічний імпорт theme.js:
  *  - шлях рахується ВІДНОСНО цього файлу (admin.js), тому працює і локально, і на Netlify
@@ -247,22 +202,33 @@ export function initAdminPage(){
   if (!root) return;
   const scope=getCrmAuthScope01581();
   if(!['owner','admin'].includes(String(scope?.role||''))){
+    logCrm01587('admin.access.denied',{authenticated:!!getCurrentUser(),reason:getCurrentUser()?'ROLE_REQUIRED':'LOGIN_REQUIRED'});
     root.querySelectorAll('.admin-tab-btn').forEach(el=>{el.disabled=true;});
     root.querySelectorAll('section[data-admin-panel]').forEach(el=>el.classList.add('hidden'));
     const target=root.querySelector('#admin-users-container')||root;
     let note=document.getElementById('crmAdminAccessNotice01581');
     if(!note){note=document.createElement('p');note.id='crmAdminAccessNotice01581';target.prepend(note);}
-    note.textContent=t('auth.loginRequired');return;
+    note.textContent=getCurrentUser()?t('auth.adminRequired'):t('auth.loginRequired');
+    if(!getCurrentUser()){
+      let retry=root.querySelector('#crmSsoRetryAdmin01585');
+      if(!retry){retry=document.createElement('button');retry.id='crmSsoRetryAdmin01585';retry.type='button';
+        retry.addEventListener('click',()=>window.dispatchEvent(new Event('st:crm-retry-sso-01585')));
+        target.prepend(retry);
+      }
+      retry.textContent=t('auth.retrySso');
+    }else root.querySelector('#crmSsoRetryAdmin01585')?.remove();
+    return;
   }
   if(root.dataset.ssoAdminInitialized01581)return;
+  logCrm01587('admin.access.granted',{authenticated:true,stage:'authorized'});
   root.dataset.ssoAdminInitialized01581='1';
   root.querySelectorAll('.admin-tab-btn').forEach(el=>{el.disabled=false;});
   document.getElementById('crmAdminAccessNotice01581')?.remove();
+  document.getElementById('crmSsoRetryAdmin01585')?.remove();
 
   setupTabs(root);
   setupUsersTab(root);
   setupRolesTab(root);
-  setupVisibilityTab(root);
 
   // ініціалізація Theme UI після монту сторінки
   tryInitThemeUI();

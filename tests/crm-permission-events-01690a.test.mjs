@@ -1,0 +1,16 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {EventEmitter} from 'node:events';
+import {createCrmPermissionEvents01690A,CRM_PERMISSION_CHANNEL_01690A} from '../src/crm-permission-events-01690a.mjs';
+import {createAccessPolicyService01597} from '../src/access-policy-service-01597.mjs';
+class Response extends EventEmitter{frames=[];writeHead(status,headers){this.status=status;this.headers=headers;}write(frame){this.frames.push(frame);return true;}end(){this.writableEnded=true;this.emit('close');}}
+const user='usr_0123456789abcdefabcd',other='usr_abcdefabcdefabcdefab',storeId='store_test';
+test('SSE scoped to affected user and store, one listener, reconnect on database loss',async()=>{
+ const c=new EventEmitter();let connects=0;c.query=async sql=>assert.equal(sql,'LISTEN '+CRM_PERMISSION_CHANNEL_01690A);c.release=()=>{};
+ const bus=createCrmPermissionEvents01690A({connect:async()=>{connects++;return c;}});const a=new Response(),b=new Response(),d=new Response();
+ await Promise.all([bus.open(a,{session:{userId:user},storeId,authorize:async()=>{}}),bus.open(b,{session:{userId:other},storeId,authorize:async()=>{}}),bus.open(d,{session:{userId:user},storeId:'another',authorize:async()=>{}})]);
+ assert.equal(connects,1);assert.match(a.frames[0],/ready/);assert.match(a.headers['content-type'],/text\/event-stream/);
+ c.emit('notification',{channel:CRM_PERMISSION_CHANNEL_01690A,payload:JSON.stringify({userId:user,storeId})});assert.match(a.frames[1],/permissions.changed/);assert.equal(b.frames.length,1);assert.equal(d.frames.length,1);
+ c.emit('error',new Error('disconnected'));assert.ok(a.writableEnded&&b.writableEnded&&d.writableEnded);
+});
+test('unauthorized SSE does not open or leak events',async()=>{const c=new EventEmitter();c.query=async()=>{};c.release=()=>{};const bus=createCrmPermissionEvents01690A({connect:async()=>c});const a=new Response();await assert.rejects(bus.open(a,{session:{userId:user},storeId,authorize:async()=>{throw Error('denied');}}),/denied/);c.emit('notification',{channel:CRM_PERMISSION_CHANNEL_01690A,payload:JSON.stringify({userId:user,storeId})});assert.equal(a.frames.length,0);assert.equal(a.status,undefined);});
+function service(before){const events=[],scope={accountId:'account',workspaceId:'workspace',storeId,role:'owner'};const c={query:async(sql,params=[])=>{events.push({sql,params});let rows=[];if(sql.includes('SELECT m.id,m.user_id'))rows=[{id:'member_0123456789abcdefabcd',user_id:user}];if(sql.includes('SELECT r.permissions'))rows=[{permissions:before}];if(sql.includes('INSERT INTO platform_custom_roles'))rows=[{id:params[0]}];return {rows,rowCount:rows.length};}};return {events,save:permissions=>createAccessPolicyService01597({run:fn=>fn(c)}).setCrmMemberAccess01677(scope,other,'member_0123456789abcdefabcd',{permissions})};}
+test('only a real permission change emits transactional notification before commit',async()=>{const a=service(['crm.page.enter']);await a.save(['crm.page.enter','crm.page.all_orders']);const n=a.events.find(e=>e.sql.includes('pg_notify'));assert.deepEqual(JSON.parse(n.params[1]),{userId:user,storeId});assert.equal(a.events.at(-1).sql,'COMMIT');const b=service(['crm.page.enter']);await b.save(['crm.page.enter']);assert.ok(!b.events.some(e=>e.sql.includes('pg_notify')));});

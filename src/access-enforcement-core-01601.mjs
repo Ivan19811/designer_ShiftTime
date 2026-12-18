@@ -6,6 +6,7 @@ export function classifyExtendedAction01601(method,parts){
   const m=M(method),p=parts;
   if(!Array.isArray(p)||p[0]!=='api'||p[1]!=='v1')return null;
   if(p[2]==='media'){
+    if(p[3]==='moderation'&&p[4]&&p.length===5&&['GET','PUT'].includes(m))return action(m==='GET'?'builder.media.view':'builder.media.delete',m==='GET'?'read':'write');
     if(p[3]==='storage'&&p[4]==='status'&&m==='GET')return action('builder.media.view','read');
     if(p[3]==='assets'){
       if(m==='GET'&&p.length===4)return action('builder.media.view','read');

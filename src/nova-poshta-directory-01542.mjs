@@ -57,3 +57,44 @@ export function assertNovaPoshtaRateLimit01542(clientId,now=Date.now()){
   if(hits.size>10000){for(const k of hits.keys())if(!k.endsWith(':'+minute))hits.delete(k);}
   hits.set(key,next);if(next>60)throw fail('NP_DIRECTORY_RATE_LIMIT_01542',429);
 }
+
+// Reuse the existing carrier transport; no browser key or GAS fallback.
+export async function novaPoshtaTracking01692E(ttn,phone='',options={}){
+ if(!/^\d{14}$/.test(ttn)||phone&&!/^380\d{9}$/.test(phone))throw fail('CRM_NP_TRACK_INVALID_01692E');
+ const data=await request('TrackingDocument','getStatusDocuments',{Documents:[{DocumentNumber:ttn,Phone:phone}]},options);
+ if(data.length!==1)throw fail('CRM_NP_TRACK_RESPONSE_INVALID_01692E',502);return data[0];
+}
+
+// Bounded batch, same read-only carrier transport and method as single tracking.
+export async function novaPoshtaTrackingBatch01692E1(documents,options={}){
+ if(!Array.isArray(documents)||!documents.length||documents.length>20||documents.some(d=>!/^\d{14}$/.test(d.ttn)||d.phone&&!/^380\d{9}$/.test(d.phone)))throw fail('CRM_NP_BATCH_INVALID_01692E1');
+ return request('TrackingDocument','getStatusDocuments',{Documents:documents.map(d=>({DocumentNumber:d.ttn,Phone:d.phone}))},options);
+}
+
+// 01694A: read-only owner sender directory, using the same carrier transport.
+const senderRef01694A=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function senderItem01694A(x){const ref=clean(x?.Ref).toLowerCase(),name=clean(x?.Description)||[x?.LastName,x?.FirstName,x?.MiddleName].map(clean).filter(Boolean).join(' ');return senderRef01694A.test(ref)&&name?{ref,name:name.slice(0,240)}:null;}
+export async function novaPoshtaSenderDirectory01694A(kind,value,{clientId,fetchImpl=globalThis.fetch,key=process.env.NP_API_KEY}={}){
+ assertNovaPoshtaRateLimit01542('crm-sender:'+clean(clientId));
+ const opts={fetchImpl,key};
+ if(kind==='cities'||kind==='warehouses')return novaPoshtaDirectory01542(kind,value,opts);
+ if(kind!=='senders'&&kind!=='contacts')throw fail('CRM_NP_SENDER_LOOKUP_INVALID_01694A');
+ if(kind==='contacts'&&!senderRef01694A.test(clean(value)))throw fail('CRM_NP_SENDER_LOOKUP_INVALID_01694A');
+ const senders=(await request('Counterparty','getCounterparties',{CounterpartyProperty:'Sender',Page:'1',Limit:'100'},opts)).map(senderItem01694A).filter(Boolean).slice(0,100);
+ if(kind==='senders')return {items:senders};
+ const ref=clean(value).toLowerCase();if(!senders.some(x=>x.ref===ref))throw fail('CRM_NP_SENDER_NOT_FOUND_01694A',404);
+ const items=(await request('Counterparty','getCounterpartyContactPersons',{Ref:ref,Page:'1'},opts)).map(x=>{const item=senderItem01694A(x);if(!item)return null;let phone=clean(x.Phones||x.Phone).replace(/[^\d]/g,'');if(/^0\d{9}$/.test(phone))phone='38'+phone;return {...item,phone:/^380\d{9}$/.test(phone)?phone:''};}).filter(Boolean).slice(0,100);
+ return {items};
+}
+
+// Resolve immutable recipient refs for the Sheets projection. Never guess an address.
+export async function websiteDestination01695A2(cityRef,warehouseRef,options={}){
+ const cities=await request('Address','getCities',{Ref:validateNovaPoshtaQuery01542('warehouses',cityRef),Page:'1',Limit:'100'},options);
+ let city=cities.map(normalizeCity).find(c=>c.ref===cityRef);
+ if(!city){const raw=await request('AddressGeneral','getWarehouses',{CityRef:cityRef,Page:'1',Limit:'5000'},options);const name=clean(raw.find(w=>clean(w.Ref)===warehouseRef)?.CityDescription);if(name.length>=3)city=(await novaPoshtaDirectory01542('cities',name,options)).items.find(c=>c.ref===cityRef);}
+ const warehouses=await novaPoshtaDirectory01542('warehouses',cityRef,options);
+ const w=warehouses.items.find(x=>x.ref===warehouseRef);
+ if(!city?.name||!city.region||!w?.number)throw fail('CRM_WEBSITE_DESTINATION_UNAVAILABLE_01695A2',409);
+ const lower=w.name.toLowerCase();let number='№'+w.number;if(lower.includes('мобільне'))number='Мобільне відділення '+number;else if(lower.includes('склад'))number='СКЛАД '+number;else if(lower.includes('пункт'))number='ПУНКТ '+number;
+ return {city:city.name,region:city.region,district:'',street:w.name.split(':').slice(1).join(':').trim()||w.address,warehouseNumber:number,warehouseType:lower.includes('поштомат')?'ПОШТОМАТ':lower.includes('до 10 кг')?'до 10 кг':lower.includes('до 30 кг')?'до 30 кг':'невідомий тип'};
+}

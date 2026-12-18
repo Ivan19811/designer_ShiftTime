@@ -1,49 +1,56 @@
-// ===== КОШИК ЗАМОВЛЕННЯ (має бути ПЕРЕД initOrderWidget) =====
-let order = [];        // було const — ОБОВ’ЯЗКОВО let, бо нижче робимо присвоєння
-let total = 0;
-
-// === Публічний ресетер кошика для інших модулів (submit-all.js) ===
-window.resetOrder = function () {
-  try {
-    order.length = 0;                  // очистити локальний масив, з якого малюється таблиця
-    if (typeof saveOrderToLS === "function") saveOrderToLS(); // синхронізувати LS
-    if (typeof updateOrderView === "function") updateOrderView(); // перемалювати таблицю
-    if (typeof reattachOpisHandlers === "function") reattachOpisHandlers();
-  } catch (e) {
-    console.warn("resetOrder error:", e);
+// 01692 preview: the original product picker is mounted with a protected catalog.
+// No external requests. Draft persistence is owned by the authenticated form.
+export function initOrderWidget(root, data, signal, {onClear=()=>{},hasExtraDraft=()=>false,onChange=()=>{},canClear=()=>true,initial=null}={}) {
+ const draft = new Map(initial?.entries||[]);
+ const draftStorage={getItem:k=>draft.get(k)??null,setItem:(k,v)=>draft.set(k,String(v)),removeItem:k=>draft.delete(k)};
+ const P={get:(r,h)=>r[data.colIdx.map[String(h).toLowerCase()]]};
+ let order=structuredClone(initial?.order||[]),opisBound=false;
+ let initialized=false;
+ const changed=()=>{if(initialized)onChange();};
+// One size contract for all newly added order lines. Sheets may return
+// formatted values such as "40 см" even when the raw size is numeric.
+function orderSizeValue(size, unit) {
+  const raw = String(size ?? '').trim();
+  const u = String(unit ?? '').trim().toLowerCase();
+  const numeric = raw.match(/^([+-]?\d+(?:[.,]\d+)?)\s*(.*?)$/u);
+  if (numeric) {
+    const suffix = numeric[2].trim().toLowerCase();
+    const canonicalUnit = x => x.replace(/\.$/, '');
+    if (!suffix || /^(?:см|cm)\.?$/iu.test(suffix) || (u && canonicalUnit(suffix) === canonicalUnit(u))) return numeric[1];
   }
-};
-
-
-
-import { PriceSchema as P } from './price-cols.js';
-// опціонально для дебагу з консолі:
-window.PriceSchema = P;
-
-
-// (ці дві функції можуть бути хоч нижче — це function declarations, вони хоїстяться)
-function saveOrderToLS() {
-  try { localStorage.setItem('order', JSON.stringify(order)); } catch(e) { console.warn(e); }
+  const diameter = raw.match(/^[dø⌀]\s*([+-]?\d+(?:[.,]\d+)?)$/iu);
+  if (diameter) return diameter[1];
+  // Non-numeric sizes and dimensions (e.g. 40×50 or XL) are not truncated.
+  return raw;
 }
-function loadOrderFromLS() {
-  try { return JSON.parse(localStorage.getItem('order') || '[]'); } catch(e) { return []; }
+function appendOrderItem(item, unit) {
+  order.push({...item, size: orderSizeValue(item.size, unit)});
+}
+// Units are presentation only: keep the original size selection labels.
+function formatSizeLabel(size, unit) {
+  const u = String(unit || '').trim();
+  if (!u) return String(size);
+  const value = orderSizeValue(size, u);
+  if (/^d$/i.test(u)) return `d${value}`;
+  return `${value} ${u}`;
 }
 
-// ================= ПРИМІТКА ДО ЗАМОВЛЕННЯ (AR) =================
+
 const ORDER_NOTE_LS_KEY = 'crm.orderNote.v1';
 
 function readOrderNote() {
-  try { return String(localStorage.getItem(ORDER_NOTE_LS_KEY) || ''); }
+  try { return String(draftStorage.getItem(ORDER_NOTE_LS_KEY) || ''); }
   catch (_) { return ''; }
 }
 
 function writeOrderNote(value) {
   const note = String(value ?? '').trim();
   try {
-    if (note) localStorage.setItem(ORDER_NOTE_LS_KEY, note);
-    else localStorage.removeItem(ORDER_NOTE_LS_KEY);
+    if (note) draftStorage.setItem(ORDER_NOTE_LS_KEY, note);
+    else draftStorage.removeItem(ORDER_NOTE_LS_KEY);
   } catch (_) {}
   refreshOrderNoteButton(note);
+  changed();
   return note;
 }
 
@@ -79,7 +86,7 @@ function initOrderNoteEditor() {
   };
 
   const open = () => {
-    input.value = readOrderNote();
+    input.value = draftStorage.getItem('noteEditorPending')??readOrderNote();
     modal.hidden = false;
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('order-note-modal-open');
@@ -95,13 +102,15 @@ function initOrderNoteEditor() {
   });
 
   saveBtn.addEventListener('click', () => {
-    writeOrderNote(input.value);
+    draftStorage.removeItem('noteEditorPending');writeOrderNote(input.value);
     close();
   });
 
-  cancelBtn?.addEventListener('click', close);
-  closeBtn?.addEventListener('click', close);
-  modal.querySelector('[data-order-note-close]')?.addEventListener('click', close);
+  const cancel=()=>{draftStorage.removeItem('noteEditorPending');changed();close();};
+  cancelBtn?.addEventListener('click', cancel);
+  closeBtn?.addEventListener('click', cancel);
+  modal.querySelector('[data-order-note-close]')?.addEventListener('click', cancel);
+  input.addEventListener('input',()=>{draftStorage.setItem('noteEditorPending',input.value);changed();});
 
   input.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -110,92 +119,10 @@ function initOrderNoteEditor() {
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      close();
+      cancel();
     }
   });
 }
-
-window.getOrderNote = readOrderNote;
-window.setOrderNote = writeOrderNote;
-window.clearOrderNote = () => writeOrderNote('');
-
-
-export function initOrderWidget() {
-// ================= ПОВЕРТАЄМО КОШИК З localStorage =================
-  // ================= ПОВЕРТАЄМО КОШИК З localStorage =================
-  order = loadOrderFromLS();     // ⬅️ Читаємо дані з пам'яті браузера
-
-  window.order = order;          // ⬅️ Робимо доступним глобально (щоб submit-сторінка теж бачила)
-  updateOrderView();             // ⬅️ Перемальовуємо список
-  initOrderNoteEditor();         // 00085: примітка замовлення у колонку AR
-
-  console.log("✅ initOrderWidget ЗАПУЩЕНО");
-
-
-
-// ===== Хелпер для читання конфігу з KV або з window =====
-function cfg(key, fallback) {
-  try {
-    const fromKV = window._CONFIG && window._CONFIG[key]; // те, що приїжджає з листа "CONFIG"
-    const fromWin = window[key];                           // глобалка з index.html (на випадок, якщо KV ще не встиг підвантажитись)
-    const v = (fromKV ?? fromWin);
-    return (v == null || String(v).trim() === '') ? fallback : String(v);
-  } catch (_) {
-    return fallback;
-  }
-}
-
-
-
-  //const scriptUrl = "https://script.google.com/macros/s/AKfycbxx-dNE1v-q9AgRY3SrJMJXNGvuGANM8QCboXJPT2O5kh6YU1LAYLf9unQy-783isVD/exec";
-
-
-
-// ===== База для прайсу (тільки звідси читаємо URL) =====
-const PRICES_BASE = cfg(
-  'SHEETS_WEBAPP_URL',
-  // останній аварійний фолбек (щоб нічого не поламалось, якщо ні KV, ні window нема)
-  'https://script.google.com/macros/s/AKfycbxx-dNE1v-q9AgRY3SrJMJXNGvuGANM8QCboXJPT2O5kh6YU1LAYLf9unQy-783isVD/exec'
-);
-
-// 2) Обовʼязково передаєм mode (у твоєму GAS має існувати гілка для нього)
-//    і додаємо cache-buster.
-const url = `${PRICES_BASE}?mode=prices&_=${Date.now()}`;
-console.log('[prices] GET', url);
-
-fetch(url, { cache: 'no-store', credentials: 'omit' })
-  .then(async (res) => {
-    const txt = await res.text();                       // читаємо як текст — зручно дебажити
-    console.log('[prices] status', res.status, 'body:', txt.slice(0, 200));
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    // якщо Apps Script віддав HTML (бо mode не той) — JSON.parse впаде і ти це побачиш
-    return JSON.parse(txt);
-  })
-
-
-  .then(data => {
-
-       // ⬇️ ДОДАЙ САМЕ ТУТ
-    // зберігаємо карту індексів з GAS або підставляємо дефолт
-if (data.colIdx) {
-  P.set(data.colIdx);
-} else {
-  // fallback під твою поточну таблицю (після вставки D,E,F)
-  P.set({
-    'категорія': 0,
-    'підкатегорія': 1,
-    'розмір': 2,
-    'аксесуари категорії': 6,               // було D -> стало G
-    'параметри аксесуарів додатково': 8,    // було F -> стало I
-    'вартість': 12                          // було J -> стало M
-  });
-}
-window.ALL_DATA = data;
-
-
-
-
-
 
     const categoryContainer = document.getElementById("categoryContainer");
     const subcategoryContainer = document.getElementById("subcategoryContainer");
@@ -245,6 +172,8 @@ document.getElementById("subcategoryBlock").style.display = "block";
 
 //-------------------------------
     subcategoryContainer.innerHTML = "";
+    document.getElementById("active-size-subcategory-wrapper").replaceChildren();
+    document.getElementById("accessoryContainer").replaceChildren();toggleExtraBlock(false);
     sizeContainer.innerHTML = "";
     sizeTitle.textContent = "";
     subcategoryTitle.textContent = `Підкатегорії: ${category}`;
@@ -253,7 +182,7 @@ document.getElementById("subcategoryBlock").style.display = "block";
     categoryBlock.style.display = "none";                                  // ⬇️ Ховаємо блок категорій
 
     
-    if (activeCategoryButton) {                                            // ⬇️ Якщо кнопка вже є — видаляємо стару
+    if (activeCategoryButton?.parentNode===headerPlaceholder) {                                            // ⬇️ Якщо кнопка вже є — видаляємо стару
       headerPlaceholder.removeChild(activeCategoryButton);
     }
 
@@ -277,7 +206,7 @@ document.getElementById("subcategoryBlock").style.display = "block";
 
 
         const subList = subcategories[category] || [];
-        const filtered = subList.filter(sub => !accessories.includes(sub));
+        const filtered = subList;
         const accessoryContainer = document.getElementById("accessoryContainer");
         const accessoryTitle = document.getElementById("accessoryTitle");
 
@@ -299,7 +228,7 @@ function getUnitForSubcategory(subcategory, allData) {
   const norm = s => String(s || '').trim().toLowerCase();
 
   const row = rows.find(r =>
-    norm(P.get(r, 'Підкатегорія')) === norm(subcategory) &&
+    norm(P.get(r, 'Підкатегорія')) === norm(subcategory) && norm(P.get(r, 'Категорія'))===norm(category) &&
     !['аксесуари', 'додатково'].includes(norm(P.get(r, 'Аксесуари Категорії')))
   );
 
@@ -307,23 +236,13 @@ function getUnitForSubcategory(subcategory, allData) {
   return String(raw || '').trim(); // приклади: "см", "шампурів", "d"
 }
 
-// красиво форматує підпис розміру з одиницею
-function formatSizeLabel(size, unit) {
-  const u = String(unit || '').trim();
-  if (!u) return String(size);
-  // спеціальний кейс для "d" → "d50"
-  if (/^d$/i.test(u)) return `d${size}`;
-  return `${size} ${u}`; // звичайний кейс → "50 см", "10 шампурів"
-}
-
-
            //=============== Виведення блоку діаметріва =================================
 
 function renderSizesForSub(sub) {
   sizeContainer.innerHTML = "";
   sizeTitle.textContent = `Діаметри: ${sub}`;
 
-  const sizeList = sizes[sub] || [];
+  const sizeList = [...new Set(fullRows.filter(r=>P.get(r,'Категорія')===category&&P.get(r,'Підкатегорія')===sub&&!['аксесуари','додатково'].includes(_norm(P.get(r,'Аксесуари Категорії')))).map(r=>P.get(r,'Розмір')))];
   // ⬇️ беремо одиницю виміру з нової колонки "Найменування"
   const unit = getUnitForSubcategory(sub, data);
 
@@ -336,29 +255,9 @@ function renderSizesForSub(sub) {
       sizeTitle.textContent = `Діаметри: ${sub}`;
 
       // показати релевантні аксесуари (передаємо unit, щоб у заголовку теж було красиво)
-      showAccessoriesBySize(sub, size, data, unit);
+      showAccessoriesBySize(sub, size, data, unit, category);
 
-      // додати основний товар у кошик
-      const fullData = data.full || [];
-      const match = fullData.find(row => {
-        const subc   = String(P.get(row,'Підкатегорія') || '');
-        const sz     = P.get(row,'Розмір');
-        const marker = String(P.get(row,'Аксесуари Категорії') || '').toUpperCase();
-        return subc === sub && Number(sz) === Number(size) && !marker.includes('АКСЕСУАРИ');
-      });
-
-      if (match) {
-        const name     = P.get(match,'Підкатегорія');
-        const diameter = P.get(match,'Розмір');
-        const price = parsePrice(P.get(match,'Вартість')); // або parsePrice(match[12]) якщо ще на індексах
-        // ⬇️ у замовлення кладемо відформатований підпис розміру
-        
-        
-       const priceNum = parsePrice(P.get(match,'Вартість')); // поверне число або null
-        order.unshift({ name, size: formatSizeLabel(diameter, unit), price: priceNum ?? 0 });
-        if (priceNum != null) total += priceNum;
-        updateOrderView();
-      }
+      // Вибір розміру лише відкриває картки. Запис у чернетку — тільки кнопкою «Додати».
 
       // сховати блок кнопок розмірів і показати активний чіп
       document.getElementById("sizeSubcategoryBlock").style.display = "none";
@@ -433,31 +332,6 @@ function renderSizesForSub(sub) {
 
       categoryContainer.appendChild(button);
     });
-  })
-
-
-
-
-
-
-
-
-
-
-  //////////////////////////////////////////////////////////////////////////////////////////////
-  .catch(error => {
-    console.error("Помилка при завантаженні:", error);
-  });
-//===========================================================================================
-
-
-
-
-
-
- //=======Вона відповідає за виведення списку замовлених товарів + додавання кнопки "Видалити".==========
-
-// ================== ПЕРЕТЯГУВАННЯ РЯДКІВ ТОВАРІВ ==================
 let draggedOrderIndex = null;
 let orderDragGhost = null;
 
@@ -540,7 +414,6 @@ function moveOrderItem(fromIndex, targetIndex, position) {
   insertIndex = Math.max(0, Math.min(insertIndex, order.length));
   order.splice(insertIndex, 0, movedItem);
 
-  saveOrderToLS();
   updateOrderView();
   syncDescriptionOrderIndexes();
   if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
@@ -635,7 +508,9 @@ function attachOrderRowDrag(row, index, handle) {
     // 🔸 НОВА КОЛОНКА — ДОДАТКОВО (ОПИС)
     const extraCell = document.createElement("td");
     extraCell.classList.add("center-column");
-    extraCell.innerHTML = item.extra || ""; // 🟢 Вставляємо HTML-кнопку
+    const descId=String(item.extra||'').match(/id="(Опис \d+)"/)?.[1];
+    if(descId){const b=document.createElement('button');b.type='button';b.className='category-button';b.id=descId;b.textContent='ОПИС';extraCell.append(b);} // 🟢 Вставляємо HTML-кнопку
+    if(!descId&&item.originalDescription){extraCell.textContent=item.originalDescription;extraCell.title=item.originalDescription;}
     const opisButton = extraCell.querySelector('button[id^="Опис"]');
     if (opisButton) opisButton.dataset.orderIndex = String(index);
 
@@ -650,7 +525,7 @@ function attachOrderRowDrag(row, index, handle) {
     deleteBtn.classList.add("btn", "btn-danger", "btn-sm");
     deleteBtn.onclick = () => {
       order.splice(index, 1);
-      saveOrderToLS(); // 💾
+
       updateOrderView();
       reattachOpisHandlers();  //----------------------------------------------------------77
     };
@@ -687,52 +562,14 @@ function attachOrderRowDrag(row, index, handle) {
   });
 
   // 🔻 Оновлення загальної вартості
-  const total = order.reduce((sum, item) => sum + item.price, 0);
+  const total = Math.round(order.reduce((sum, item) => sum + item.price, 0)*100)/100;
   totalEl.textContent = `Загальна вартість: ${total} грн`;
   syncDescriptionOrderIndexes();
+  changed();
 
 //----------------------------------------------------------------------------------
   // ⬇️ ЦЕ ВСТАВ В КІНЦІ ФУНКЦІЇ updateOrderView() ПЕРЕД ЇЇ ЗАКРИТТЯМ
-  setTimeout(() => {
-    const allOpisButtons = document.querySelectorAll("button.category-button[id^='Опис']");
-    allOpisButtons.forEach(btn => {
-      btn.addEventListener("click", () => {
-        console.log(`Натиснено кнопку ${btn.id}`);
-
-        const saved = localStorage.getItem(btn.id);
-        if (!saved) {
-          console.log("Немає збережених даних для", btn.id);
-          return;
-        }
-
-        const data = JSON.parse(saved);
-        console.log("Збережені дані:", data);
-
-        const orderIndex = btn.dataset.orderIndex;
-        const existingWrapper = document.querySelector(`[data-description-id="${btn.id}"]`);
-        
-        
-        if (existingWrapper) {
-          const inputs = existingWrapper.querySelectorAll("input");
-          Object.entries(data).forEach(([key, value]) => {
-            inputs.forEach(input => {
-              if (input.placeholder.includes(dataLabel(key))) {
-                input.value = value;
-                input.readOnly = false;
-                input.style.backgroundColor = "#ffffff";
-              }
-            });
-          });
-          document.getElementById("extraBlock").style.display = "block";
-          existingWrapper.style.display = "block";
-        }
-
-
-
-        
-      });
-    });
-  }, 100); // ⏱ Пауза, щоб DOM оновився перед пошуком кнопок
+ // ⏱ Пауза, щоб DOM оновився перед пошуком кнопок
 
 
 
@@ -740,13 +577,13 @@ function attachOrderRowDrag(row, index, handle) {
 }
 
 // ДОДАЙ ОЦЕ ЗНИЗУ (1 рядок)
-window.updateOrderView = updateOrderView;
+
 //==================================Зявляються аксесуари===========================
 //*******************************************************************************
 // ====================== 🔧 DEBUG/HELPERS (поклади поруч із функцією) ======================
 
 // глобальний прапорець дебагу
-const ACC_DEBUG = true;
+const ACC_DEBUG = false;
 
 // безпечні логери
 function dlog(...args){ if (ACC_DEBUG) console.log('[ACC]', ...args); }
@@ -754,53 +591,6 @@ function dgroup(label){ if (ACC_DEBUG) console.group(label); }
 function dgroupEnd(){ if (ACC_DEBUG) console.groupEnd(); }
 
 // нормалізація рядків для порівняння
-function _norm(s){ return String(s || '').trim().toLowerCase(); }
-
-// порівняння розмірів "50" vs "50 см" vs "d50" → виділяємо лише цифри
-function eqSize(a, b) {
-  const A = String(a ?? '').toLowerCase().replace(/[^\d]/g, '');
-  const B = String(b ?? '').toLowerCase().replace(/[^\d]/g, '');
-  return A !== '' && A === B;
-}
-
-// Парсер колонки "Аксесуари Товару":
-// підтримує: "Сковорода 4 мм (50)", "Сковорода 4 мм (30);(40);(50)",
-// а також кілька позицій, розділених "/", напр. "Сковорода 4 мм (50) / Котелок (12)"
-function parseAccessoryTargets(raw) {
-  if (!raw) return [];
-  const parts = String(raw).split(/\s*\/\s*/).map(p => p.trim()).filter(Boolean);
-  const out = [];
-  parts.forEach(p => {
-    const name = p.split('(')[0].trim();     // до першої "(" це назва базового товару
-    let m; const rgx = /\(([^)]+)\)/g;       // усі дужки (..)
-    const sizes = [];
-    while ((m = rgx.exec(p)) !== null) sizes.push((m[1] || '').trim());
-    if (sizes.length) sizes.forEach(sz => out.push({ name, size: sz }));
-    else out.push({ name, size: '' });       // без розміру — окрема позначка
-  });
-  return out;
-}
-
-// ====================== 📦 ОСНОВНА ФУНКЦІЯ З ЛОГАМИ ======================
-// ======================================================================
-// 🔧 DEBUG та УТИЛІТИ (поклади поруч із функцією) 
-// ======================================================================
-// ======================================================================
-// 🔧 DEBUG та УТИЛІТИ (поклади поруч із функцією) 
-// ======================================================================
-
-// глобальний прапорець дебагу (можеш вимкнути = false)
-
-
-// безпечні логери
-function dlog(...args){ if (ACC_DEBUG) console.log('[ACC]', ...args); }
-function dgroup(label){ if (ACC_DEBUG) console.group(label); }
-function dgroupEnd(){ if (ACC_DEBUG) console.groupEnd(); }
-
-
-// === NEW: фіксуємо стилі головного товару, щоб їх не перебивали глобальні CSS ===
-// === NEW: стилізація блоку ОСНОВНОГО товару ==============================
-// === стилі для головного товару ==============================
 function styleMainCard(el){
   el.style.setProperty('border', '1px solid #3399ff', 'important');   // товщина і колір рамки
   el.style.setProperty('background-color', '#e6f7ff', 'important');   // фон
@@ -898,7 +688,7 @@ function normalizeProductName(s){
 function eqSize(a, b) {
   const A = String(a ?? '').toLowerCase().replace(/[^\d]/g, '');
   const B = String(b ?? '').toLowerCase().replace(/[^\d]/g, '');
-  return A !== '' && A === B;
+  return A !== '' && B !== '' ? A === B : _norm(a) === _norm(b);
 }
 
 // Парсер колонки "Аксесуари Товару":
@@ -979,7 +769,7 @@ function toggleExtraBlock(show){
 // 📦 ОСНОВНА ФУНКЦІЯ: показ аксесуарів для підкатегорії + діаметра
 //  Коментар до практично кожного кроку + детальні логи
 // ======================================================================
-function showAccessoriesBySize(subcategory, size, allData) {
+function showAccessoriesBySize(subcategory, size, allData, unit, category) {
   dgroup('showAccessoriesBySize START');
 
   // 1) DOM-елементи
@@ -1020,17 +810,10 @@ function showAccessoriesBySize(subcategory, size, allData) {
 
   // 7) Знаходимо базовий товар
   let mainRow = rows.find(r =>
-    _norm(getSub(r)) === _norm(subcategory) &&
-    eqSize(getSize(r), size) &&
+    _norm(getSub(r)) === _norm(subcategory) && _norm(getCat(r))===_norm(category) &&
+    _norm(getSize(r))===_norm(size) &&
     !['аксесуари','додатково'].includes(_norm(getMark(r)))
   );
-  if (!mainRow) mainRow = rows.find(r =>
-    _norm(getSub(r)) === _norm(subcategory) && eqSize(getSize(r), size)
-  );
-  if (!mainRow) mainRow = rows.find(r =>
-    _norm(getSub(r)) === _norm(subcategory)
-  );
-
   // 8) Категорія
   const selectedCategory = mainRow ? String(getCat(mainRow) || "").trim() : "";
   dlog('mainRow found:', !!mainRow, { selectedCategory });
@@ -1076,14 +859,15 @@ function showAccessoriesBySize(subcategory, size, allData) {
   if (mainRow) {
     const mainSub   = getSub(mainRow);
     const mainSize  = getSize(mainRow);
-    const mainPrice = Number(getPrice(mainRow));
+    const mainPrice = parsePrice(getPrice(mainRow));
+    const mainLabel = formatSizeLabel(mainSize, getByHeader(mainRow,'Найменування') || unit);
 
     const mainCard = document.createElement("div");
     styleMainCard(mainCard); // ✅ стилі основного товару
 
     const title = document.createElement("div");
     title.style.fontWeight = "bold";
-    title.textContent = `${mainSub} — d${mainSize} — ${mainPrice} грн`;
+    title.textContent = `${mainSub} — ${mainLabel} — ${mainPrice ?? "—"} грн`;
 
   const btn = document.createElement("button");
 btn.textContent = "Додати";
@@ -1098,13 +882,13 @@ btn.style.whiteSpace = 'nowrap';
 
 
 
+    btn.disabled = mainPrice === null;
     btn.onclick = () => {
-      order.push({ name: mainSub, size: mainSize, price: mainPrice });
-      if (typeof saveOrderToLS === 'function') saveOrderToLS();
-      if (!Number.isNaN(mainPrice)) { total += mainPrice; }
+      if (mainPrice === null) return;
+      appendOrderItem({ name: mainSub, size: mainSize, price: mainPrice }, getByHeader(mainRow,'Найменування') || unit);
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
-      if (typeof showExtraOptions === 'function') showExtraOptions(mainSub, mainSize, allData);
+      if (typeof showExtraOptions === 'function') showExtraOptions(mainSub, mainSize, allData, selectedCategory);
     };
 
     mainCard.appendChild(title);
@@ -1116,7 +900,7 @@ btn.style.whiteSpace = 'nowrap';
   matches.forEach((row, i) => {
     const sub      = getSub(row);
     const diameter = getSize(row);
-    const price    = Number(getPrice(row));
+    const price    = parsePrice(getPrice(row));
 
     const card = document.createElement("div");
     // після: const card = document.createElement("div");
@@ -1148,13 +932,14 @@ btn.style.alignSelf = "center";
 
 
 
+    btn.disabled = price === null;
     btn.onclick = () => {
-      order.push({ name: sub, size: diameter, price });
-      if (typeof saveOrderToLS === 'function') saveOrderToLS();
-      if (!Number.isNaN(price)) { total += price; }
+      if (price === null) return;
+      appendOrderItem({ name: sub, size: diameter, price }, getByHeader(row,'Найменування'));
+
       if (typeof updateOrderView === 'function') updateOrderView();
       if (typeof reattachOpisHandlers === 'function') reattachOpisHandlers();
-      if (typeof showExtraOptions === 'function') showExtraOptions(sub, diameter, allData);
+      if (typeof showExtraOptions === 'function') showExtraOptions(sub, diameter, allData, selectedCategory);
     };
 
     card.appendChild(title);
@@ -1182,14 +967,14 @@ function scrollToSection(id) {
 
 //================== Вивіт товарів ДОДАТКОВО =================================
 // Перевіряємо чи є лічильник у памʼяті браузера, якщо нема — ставимо 1
-if (!localStorage.getItem('descriptionCounter')) {
-    localStorage.setItem('descriptionCounter', '1');
+if (!draftStorage.getItem('descriptionCounter')) {
+    draftStorage.setItem('descriptionCounter', '1');
 }
 
 
 
 //================== Вивід товарів ДОДАТКОВО (через колонку "Додатково" у АКСЕСУАРІ) =================
-function showExtraOptions(subcategory, size, allData) {
+function showExtraOptions(subcategory, size, allData, category) {
   const extraBlock     = document.getElementById("extraBlock");
   const extraContainer = document.getElementById("extraContainer");
   const extraTitle     = document.getElementById("extraTitle");
@@ -1231,7 +1016,7 @@ function showExtraOptions(subcategory, size, allData) {
 
   // 1) Рядок самого аксесуара
   const accRow = rows.find(r =>
-    normalizeProductName(getSub(r)) === normalizeProductName(subcategory) &&
+    normalizeProductName(getSub(r)) === normalizeProductName(subcategory) && _norm(getCat(r))===_norm(category) &&
     eqSize(getSizeV(r), size) &&
     _norm(getMark(r)) === 'аксесуари'
   );
@@ -1275,7 +1060,7 @@ function showExtraOptions(subcategory, size, allData) {
   extras.forEach(row => {
     const sub      = getSub(row);
     const diameter = getSizeV(row);
-    const price    = Number(getPrice(row));
+    const price    = parsePrice(getPrice(row));
 
     const card = document.createElement("div");
     card.classList.add("extra-card");               // ← маркер картки (щоб можна було чистити тільки їх)
@@ -1322,7 +1107,7 @@ function showExtraOptions(subcategory, size, allData) {
 
     const descriptionId = `Опис ${order.length + 1}`;
     inputWrapper.dataset.descriptionId = descriptionId;
-    const savedData = localStorage.getItem(descriptionId);
+    const savedData = draftStorage.getItem(descriptionId);
     const inputData = savedData ? JSON.parse(savedData) : {};
 
     fields.forEach(field => {
@@ -1342,36 +1127,37 @@ function showExtraOptions(subcategory, size, allData) {
 
       input.id = field.key + "Input"; // залишаю як у тебе
       input.value = inputData[field.key] || "";
-      input.oninput = () => { inputData[field.key] = input.value; };
+      input.oninput = () => { inputData[field.key] = input.value;const id=inputWrapper.dataset.descriptionId;const item=order.find(x=>String(x.extra||'').includes(`id="${id}"`));if(item){item.details={...inputData};draftStorage.setItem(id,JSON.stringify(inputData));changed();} };
 
       inputWrapper.appendChild(label);
       inputWrapper.appendChild(input);
     });
 
+    btn.disabled = price === null;
     btn.onclick = () => {
+      if (price === null) return;
       btn.id = "add_description";
 
-      let currentCounter = parseInt(localStorage.getItem('descriptionCounter') || '1', 10);
+      let currentCounter = parseInt(draftStorage.getItem('descriptionCounter') || '1', 10);
       const newDescId = `Опис ${currentCounter}`;
-      localStorage.setItem('descriptionCounter', (currentCounter + 1).toString());
+      draftStorage.setItem('descriptionCounter', (currentCounter + 1).toString());
       inputWrapper.dataset.descriptionId = newDescId;
 
       const opisBtnHtml = `<button class="category-button" id="${newDescId}" data-order-index="${order.length}">ОПИС</button>`;
 
-      order.push({
+      appendOrderItem({
         name: sub,
         size: diameter,
         price,
         extra: opisBtnHtml,
         details: { ...inputData }
-      });
+      }, getByHeader(row,'Найменування'));
 
-      saveOrderToLS && saveOrderToLS();
 
+      draftStorage.setItem(newDescId,JSON.stringify(inputData));
       const orderIndex = order.length - 1;
       inputWrapper.dataset.index = orderIndex;
 
-      if (!Number.isNaN(price)) total += Number(price);
       updateOrderView && updateOrderView();
       reattachOpisHandlers && reattachOpisHandlers();
 
@@ -1389,10 +1175,11 @@ function showExtraOptions(subcategory, size, allData) {
       saveBtn.style.marginTop = "10px";
 
       saveBtn.onclick = () => {
-        const index = inputWrapper.dataset.index;
+        const index = order.findIndex(item=>String(item.extra||'').includes(`id="${inputWrapper.dataset.descriptionId}"`));
+        if(index<0)return;
         order[index].details = { ...inputData };
         const key = inputWrapper.dataset.descriptionId;
-        localStorage.setItem(key, JSON.stringify(inputData));
+        draftStorage.setItem(key, JSON.stringify(inputData));
 
         const inputs = inputWrapper.querySelectorAll("input");
         inputs.forEach(input => {
@@ -1453,198 +1240,10 @@ if (closeBtn) {
     // НІЧОГО більше не ховаємо й не чистимо
   };
 }
-//========================Записуємо дані у Google Sheets ================================
-
-
-
-/*
-document.getElementById("submitAll").addEventListener("click", async (event) => {
-event.preventDefault();
-
-  if (order.length === 0) {
-    alert("Додайте хоча б один товар перед оформленням.");
-    return;
-  }
-
-  const discount = parseFloat(document.getElementById("discountInput").value) || 0;
-  const prepay = parseFloat(document.getElementById("prepaymentInput").value) || 0;
-
-  try {
-    const total = order.reduce((sum, item) => sum + item.price, 0);
-
-    const payload = order.map((item, index) => {
-  const { top, center, bottom, drawing } = item.details || {};
-  const descriptionParts = [];
-
-  if (top) descriptionParts.push(`Напис в Верху: ${top}`);
-  if (center) descriptionParts.push(`Напис по центру: ${center}`);
-  if (bottom) descriptionParts.push(`Напис з низу: ${bottom}`);
-  if (drawing) descriptionParts.push(`Рисунок: ${drawing}`);
-
-  const descriptionText = descriptionParts.join('\n');
-
-  // ✅ Правильно отримуємо значення з DOM
-  const olxDelivery = document.getElementById("olxInput")?.value || "";
-  const promDelivery = document.getElementById("promInput")?.value || "";
-  const paidDelivery = document.getElementById("deliveryInput")?.value || "";
-
-
-
-
-  return {
-    product: item.name,
-    size: item.size,
-    price: item.price,
-    description: descriptionText || "",             // ✅ це під колонку X
-    total: index === 0 ? ((parseFloat(olxDelivery) > 0 || parseFloat(promDelivery) > 0) ? "0" : total) : "",  //======================================
-    discount: index === 0 ? discount : "",
-    prepay: index === 0 ? prepay : "",
-
-                      // ➕ ДОДАНО
-    olxDelivery: index === 0 ? olxDelivery : "",
-    promDelivery: index === 0 ? promDelivery : "",
-    paidDelivery: index === 0 ? paidDelivery : ""
-
-
-
-
-  };
-});
-
-    const response = await fetch("https://shifttime-crm-test.onrender.com/send", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    });
-
-    const result = await response.json();
-    console.log("✅ Відповідь від сервера:", result);
-
-    alert("✅ Успішно надіслано всі товари одним запитом!");
-    order.length = 0;
-    updateOrderView();
-    reattachOpisHandlers();  //----------------------------------------------------------77
-
-  } catch (error) {
-    console.error("❌ Помилка при надсиланні замовлення:", error);
-    alert("❌ Помилка при надсиланні. Перевірте інтернет або зверніться до розробника.");
-  }
-});
-*/
-
-
-
-
-//============================= Кнопка ОЛХ ДОСТАВКА ==============================================================
-const olxBtn = document.getElementById("olxBtn");                 // Отримуємо кнопку "ОЛХ ДОСТАВКА"
-const olxWrapper = document.getElementById("olxInputWrapper");    // Обгортка для поля вводу вартості доставки ОЛХ
-const olxInput = document.getElementById("olxInput");             // Поле вводу вартості доставки ОЛХ
-
-olxBtn.addEventListener("click", () => {                          // Додаємо подію на клік кнопки
-
-          olxInput.value = "";                                    // 🧹 Очищаємо поле ОЛХ при відкритті ПРОМ
-          promInput.value = "";                                   // 🧹 Очищаємо поле ПРОМ при відкритті
-          deliveryInput.value = "";                               // 🧹 Очищаємо поле ДОСТАВКИ при відкритті
-
-
-
-  if (olxWrapper && olxWrapper.style.display === "none") {
-  olxWrapper.style.display = "block";
-} else if (olxWrapper) {
-  olxWrapper.style.display = "none";
-}
-});
-
-//============================= Кнопка ПРОМ Замовлення ===========================================================
-const promBtn = document.getElementById("promBtn");               // Отримуємо кнопку "ПРОМ Замовлення"
-const promWrapper = document.getElementById("promInputWrapper"); // Обгортка для поля вводу вартості ПРОМ доставки
-const promInput = document.getElementById("promInput");           // Поле вводу вартості ПРОМ доставки
-
-promBtn.addEventListener("click", () => {                         // Додаємо подію на клік кнопки
-          olxInput.value = "";                                    // 🧹 Очищаємо поле ОЛХ при відкритті ПРОМ
-          promInput.value = "";                                   // 🧹 Очищаємо поле ПРОМ при відкритті
-          deliveryInput.value = "";                               // 🧹 Очищаємо поле ДОСТАВКИ при відкритті
-
-          if (promWrapper && promWrapper.style.display === "none") {
-  promWrapper.style.display = "block";
-} else if (promWrapper) {
-  promWrapper.style.display = "none";
-}
-});
-
-//============================= Кнопка Оплата Доставки ===========================================================
-const deliveryBtn = document.getElementById("deliveryBtn");                 // Отримуємо кнопку "Оплата Доставки"
-const deliveryWrapper = document.getElementById("deliveryInputWrapper");   // Обгортка для поля вводу доставки
-const deliveryInput = document.getElementById("deliveryInput");            // Поле вводу вартості доставки
-
-deliveryBtn.addEventListener("click", () => {                               // Додаємо подію на клік кнопки
-
-          olxInput.value = "";                                    // 🧹 Очищаємо поле ОЛХ при відкритті ПРОМ
-          promInput.value = "";                                   // 🧹 Очищаємо поле ПРОМ при відкритті
-          deliveryInput.value = "";                               // 🧹 Очищаємо поле ДОСТАВКИ при відкритті
-
-
-
-
-  if (deliveryWrapper && deliveryWrapper.style.display === "none") {
-    deliveryWrapper.style.display = "block";
-  } else if (deliveryWrapper) {
-    deliveryWrapper.style.display = "none";
-  }
-});
-
-//============================= Функція перемикання блоків (не використовується зараз) ===========================
-function toggleInput(inputId) {                                             // Функція для перемикання видимості одного з полів
-  const input = document.getElementById(inputId);                           // Отримуємо поле по ID
-  const isVisible = input.style.display === 'inline-block';                // Перевіряємо, чи воно зараз видно
-
-  ['olxInput', 'promInput', 'deliveryInput'].forEach(id => {               // 🔁 Ховаємо усі три поля
-    document.getElementById(id).style.display = 'none';                    
-  });
-
-  if (!isVisible) {                                                        // Якщо поле було приховане
-    input.style.display = 'inline-block';                                  // ➕ показуємо його
-  }
-}
-
-//============================= Прив’язка кнопок до toggleInput (можна видалити, якщо не використовується) ======
-document.getElementById('olxBtn').addEventListener('click', () => {        // Прив’язка кнопки ОЛХ до toggleInput
-  toggleInput('olxInput');
-});
-document.getElementById('promBtn').addEventListener('click', () => {       // Прив’язка кнопки ПРОМ до toggleInput
-  toggleInput('promInput');
-});
-document.getElementById('deliveryBtn').addEventListener('click', () => {   // Прив’язка кнопки ДОСТАВКА до toggleInput
-  toggleInput('deliveryInput');
-});
-
-
-//************************************************************************************* */
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-// СТАБІЛЬНЕ делегування кліку по кнопках "ОПИС …"
-
 function reattachOpisHandlers() {
-  // знімаємо старий хендлер (щоб не дублювався)
-  if (window.__opisClickHandler) {
-    document.removeEventListener('click', window.__opisClickHandler, true);
-  }
-
-  window.__opisClickHandler = function (e) {
+  if (opisBound) return;
+  opisBound=true;
+  root.addEventListener('click', function(e) {
     const btn = e.target.closest('button[id^="Опис"]');
     if (!btn) return;
 
@@ -1680,8 +1279,8 @@ function reattachOpisHandlers() {
     let wrapper = extraContainer.querySelector(`[data-description-id="${descriptionId}"]`);
 
     if (!wrapper) {
-      // Відновлюємо дані з localStorage (якщо є)
-      const data = JSON.parse(localStorage.getItem(descriptionId) || '{}');
+      // Відновлюємо дані з draftStorage (якщо є)
+      const data = JSON.parse(draftStorage.getItem(descriptionId) || '{}');
 
       wrapper = document.createElement('div');
       wrapper.dataset.descriptionId = descriptionId;
@@ -1723,9 +1322,10 @@ function reattachOpisHandlers() {
         input.value = (data && data[f.key]) || '';
         input.oninput = () => {
           // оновлюємо чернетку одразу в LS
-          const cur = JSON.parse(localStorage.getItem(descriptionId) || '{}');
+          const cur = JSON.parse(draftStorage.getItem(descriptionId) || '{}');
           cur[f.key] = input.value;
-          localStorage.setItem(descriptionId, JSON.stringify(cur));
+          draftStorage.setItem(descriptionId, JSON.stringify(cur));
+          const item=order.find(x=>String(x.extra||'').includes(`id="${descriptionId}"`));if(item)item.details={...cur};changed();
         };
 
         wrapper.appendChild(lab);
@@ -1746,7 +1346,8 @@ function reattachOpisHandlers() {
           bottom:  wrapper.querySelector('#bottomInput')?.value || '',
           drawing: wrapper.querySelector('#drawingInput')?.value || ''
         };
-        localStorage.setItem(descriptionId, JSON.stringify(payload));
+        draftStorage.setItem(descriptionId, JSON.stringify(payload));
+        const item=order.find(x=>String(x.extra||'').includes(`id="${descriptionId}"`));if(item)item.details={...payload};
 
         // опційно: оновити таблицю замовлення
         if (typeof updateOrderView === 'function') updateOrderView();
@@ -1767,55 +1368,36 @@ function reattachOpisHandlers() {
 
     // Показуємо потрібний wrapper
     wrapper.style.display = 'block';
-  };
-
-  // Вішаємо один-єдиний делегований слухач (capture=true)
-  document.addEventListener('click', window.__opisClickHandler, true);
+  }, {signal});
 }
+function toggleInput(inputId) {                                             // Функція для перемикання видимості одного з полів
+  const input = document.getElementById(inputId);                           // Отримуємо поле по ID
+  const isVisible = input.style.display === 'inline-block';                // Перевіряємо, чи воно зараз видно
 
-// виклич один раз після ініціалізації сторінки:
-reattachOpisHandlers();
+  ['olxInput', 'promInput', 'deliveryInput'].forEach(id => {               // 🔁 Ховаємо усі три поля
+    document.getElementById(id).style.display = 'none';                    
+  });
 
-
-
-function insertDataToFields(data) {
-  const topInput = document.getElementById("topInput");
-  const centerInput = document.getElementById("centerInput");
-  const bottomInput = document.getElementById("bottomInput");
-  const drawingInput = document.getElementById("drawingInput");
-
-  if (!topInput || !centerInput || !bottomInput || !drawingInput) {
-    console.warn("❗️Поля опису ще не завантажені у DOM");
-    return;
+  if (!isVisible) {                                                        // Якщо поле було приховане
+    input.style.display = 'inline-block';                                  // ➕ показуємо його
   }
-
-  topInput.value = data.top || "";
-  centerInput.value = data.center || "";
-  bottomInput.value = data.bottom || "";
-  drawingInput.value = data.drawing || "";
 }
 
-function waitForElement(selector, callback, maxAttempts = 30, interval = 50) {
-  let attempts = 0;
+//============================= Прив’язка кнопок до toggleInput (можна видалити, якщо не використовується) ======
+document.getElementById('olxBtn').addEventListener('click', () => {        // Прив’язка кнопки ОЛХ до toggleInput
+  toggleInput('olxInput');
+});
+document.getElementById('promBtn').addEventListener('click', () => {       // Прив’язка кнопки ПРОМ до toggleInput
+  toggleInput('promInput');
+});
+document.getElementById('deliveryBtn').addEventListener('click', () => {   // Прив’язка кнопки ДОСТАВКА до toggleInput
+  toggleInput('deliveryInput');
+});
 
-  const timer = setInterval(() => {
-    const el = document.querySelector(selector);
-    if (el) {
-      clearInterval(timer);
-      callback(); // Викликаємо, коли знайдено
-    } else {
-      attempts++;
-      if (attempts >= maxAttempts) {
-        clearInterval(timer);
-        console.warn("❗️Елемент не знайдено: " + selector);
-      }
-    }
-  }, interval);
-}
-// ---- helper: перетворення ціни в число ----
+
 function parsePrice(v) {
   if (typeof v === 'number') return v;
-  if (v == null) return null;
+  if (v == null || String(v).trim() === '') return null;
   let s = String(v)
     .replace(/грн|uah|₴/gi, '')
     .replace(/\s/g, '')
@@ -1825,25 +1407,18 @@ function parsePrice(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-// ✅ Закривати ТІЛЬКИ #extraContainer і лише одним хендлером
-(function bindCloseExtraContainerOnce() {
-  if (window.__closeExtraDelegBound) return;
-  window.__closeExtraDelegBound = true;
 
-  document.addEventListener('click', function onCloseClick(e) {
-    const closeBtn = e.target.closest('#closeExtraBlockBtn');
-    if (!closeBtn) return;
-
-    const extraContainer = document.getElementById('extraContainer');
-    if (!extraContainer) return;
-
-    // Глушимо всі інші слухачі на цій кнопці
-    e.stopImmediatePropagation();
-    e.stopPropagation();
-    e.preventDefault();
-
-    // Закриваємо тільки контейнер з формами
-    extraContainer.style.display = 'none';
-    // НІЧОГО не чистимо й не ховаємо (#extraBlock, #extraTitle не чіпаємо)
-  }, true); // capture=true — перехопимо подію першими
-})();
+ root.querySelector('#clear-all-btn').onclick=()=>{
+  if(!canClear())return;
+  if((order.length||readOrderNote()||hasExtraDraft())&&!confirm('Очистити чернетку замовлення?'))return;
+  order.length=0;draft.clear();draftStorage.setItem('descriptionCounter','1');refreshOrderNoteButton('');
+  for(const id of ['active-category-wrapper','active-subcategory-wrapper','active-size-subcategory-wrapper','subcategoryContainer','sizeContainer','accessoryContainer','extraContainer']) document.getElementById(id).replaceChildren();
+  for(const id of ['subcategoryTitle','sizeTitle','accessoryTitle','extraTitle']) document.getElementById(id).textContent='';
+  activeCategoryButton=null;categoryBlock.style.display='block';toggleExtraBlock(false);
+  for(const id of ['discountInput','prepaymentInput','olxInput','promInput','deliveryInput']) document.getElementById(id).value='';
+  updateOrderView();onClear();
+ };
+ if(!draftStorage.getItem('descriptionCounter'))draftStorage.setItem('descriptionCounter','1');initOrderNoteEditor();reattachOpisHandlers();updateOrderView();initialized=true;
+ signal.addEventListener('abort',()=>{cleanupOrderDragState();draft.clear();order.length=0;},{once:true});
+ return {snapshot:()=>structuredClone(order),note:readOrderNote,draftState:()=>({order:structuredClone(order),entries:[...draft]})};
+}

@@ -55,7 +55,7 @@
 
 <!------------  Блок ДОДАТКОВО  -------------------->
 
-<div class="category-block" id="extraBlock">
+<div class="category-block" id="extraBlock" style="display: none;">
 <div style="text-align: right;">
           <button id="closeExtraBlockBtn" style="
             background: none;
@@ -75,6 +75,10 @@
 <h3 id="extraTitle"></h3>
 <div id="extraContainer" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
 </div>
+</div>
+
+<!-- Самостійний блок замовлення: не залежить від видимості додаткових послуг. -->
+<div class="category-block" id="orderSummaryBlock">
 
 
 
@@ -181,8 +185,6 @@
 
 <!-- Завантаження шапки -->
   <!-- Завантаження шапки та лише потім запускаємо category.js -->
-
-</div>
 
 
 

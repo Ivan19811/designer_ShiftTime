@@ -1,228 +1,53 @@
-export function initNovaPoshtaWidget(containerId, callback) {
-  const container = document.getElementById(containerId);
-  if (!container) return console.error("❌ Контейнер не знайдено:", containerId);
+// 01692A: original address fragment, form-local state, one authorized directory transport.
+// No direct carrier requests, legacy Netlify functions, localStorage or shipment creation.
+export function initNovaPoshtaWidget(root,{directory,signal,onChange=()=>{},initial=null,warehouseFilter=()=>true,notifyOnRestore=true,restoreCityRegion=false}){
+ const q=id=>root.querySelector('[data-np-part="'+id+'"]')||root.querySelector('#'+id),city=q('np-city-input'),region=q('np-region-display'),district=q('region'),select=q('np-warehouse-select'),suggestions=q('np-city-suggestions');
+ const status=document.createElement('span');status.className='text-sm np-directory-status';status.setAttribute('role','status');select.after(status);
+ let timer,request,version=0,selectedCity=null,warehouses=[],legacy=null;
+ const set=(id,value)=>{q(id).value=value??'';};
+ const placeholder=(text)=>{select.replaceChildren(new Option(text,''));select.disabled=true;};
+ const cancel=()=>{clearTimeout(timer);request?.abort();version++;};
+ const hide=()=>{suggestions.replaceChildren();suggestions.classList.add('hidden');};
+ function clearWarehouse(){warehouses=[];placeholder('Спочатку оберіть місто');for(const id of ['hidden-warehouse','hidden-street','hidden-warehouse-number','hidden-warehouse-type'])set(id,'');}
+ function clearCity(){legacy=null;selectedCity=null;region.value='';set('hidden-city','');set('hidden-region','');clearWarehouse();}
+ function begin(){cancel();request=new AbortController();return {seq:version,signal:AbortSignal.any([signal,request.signal])};}
+ const active=(r)=>!r.signal.aborted&&r.seq===version;
+ function selectWarehouse(){const w=warehouses.find(w=>w.ref===select.value);for(const id of ['hidden-warehouse','hidden-street','hidden-warehouse-number','hidden-warehouse-type'])set(id,'');if(!w)return;
+  const text=w.name,lower=text.toLowerCase();let number=w.number?'№'+w.number:'';if(lower.includes('мобільне'))number='Мобільне відділення '+number;else if(lower.includes('склад'))number='СКЛАД '+number;else if(lower.includes('пункт'))number='ПУНКТ '+number;
+  const type=lower.includes('поштомат')?'ПОШТОМАТ':lower.includes('до 10 кг')?'до 10 кг':lower.includes('до 30 кг')?'до 30 кг':'невідомий тип';
+  set('hidden-warehouse',text);set('hidden-street',text.split(':').slice(1).join(':').trim()||w.address);set('hidden-warehouse-number',number);set('hidden-warehouse-type',type);
+ }
+ async function choose(c){const r=begin();hide();clearCity();selectedCity=c;city.value=c.name;region.value=c.region;set('hidden-city',c.name);set('hidden-region',c.region);placeholder('Завантаження відділень…');status.textContent='';onChange();
+  try{const items=(await directory('warehouses',c.ref,r.signal)).filter(warehouseFilter);if(!active(r))return;warehouses=items;select.replaceChildren(new Option(items.length?'Оберіть відділення':'Відділень не знайдено',''),...items.map(w=>new Option(w.name,w.ref)));select.disabled=!items.length;if(!items.length)status.textContent='Відділень для цього населеного пункту не знайдено.';}
+  catch(e){if(active(r)){placeholder('Відділення недоступні');status.textContent=message(e);}}
+ }
+ const message=e=>novaPoshtaDirectoryMessage(e); 
+ function searchCity(notify=true){cancel();hide();clearCity();status.textContent='';if(notify)onChange();const value=city.value.trim();if(value.length<3){if(value)status.textContent='Введіть щонайменше 3 символи.';return;}status.textContent='Пошук населеного пункту…';const r=begin();timer=setTimeout(async()=>{
+  try{const items=await directory('cities',value,r.signal);if(!active(r))return;for(const c of items){const li=document.createElement('li');li.className='px-2 py-1 hover:bg-blue-100 cursor-pointer';const button=document.createElement('button');button.type='button';button.textContent=[c.name,c.region].filter(Boolean).join(' — ');button.addEventListener('click',()=>void choose(c));li.append(button);suggestions.append(li);}suggestions.classList.toggle('hidden',!items.length);status.textContent=items.length?'Оберіть населений пункт зі списку.':'Населений пункт не знайдено. Перевірте назву або введіть її частину.';}
+  catch(e){if(active(r))status.textContent=message(e);}
+ },300);}
+ city.addEventListener('input',()=>searchCity());
+ city.addEventListener('keydown',e=>{if(e.key==='Escape'){cancel();hide();}if(e.key==='Enter'){e.preventDefault();if(!selectedCity)searchCity(false);}});
+ district.addEventListener('input',()=>{set('hidden-district',district.value);onChange();});select.addEventListener('change',()=>{selectWarehouse();onChange();});
+ const reset=()=>{cancel();hide();clearCity();city.value='';district.value='';set('hidden-district','');status.textContent='';};
+ // Restore the saved selection immediately; refresh the directory without losing it.
+ if(initial){
+  city.value=initial.cityText||'';district.value=initial.district||'';set('hidden-district',district.value);
+  if(initial.legacy){legacy=initial.legacy;city.value=legacy.city;region.value=legacy.region;district.value=initial.district??legacy.district;set('hidden-district',district.value);for(const [id,key] of [['hidden-city','city'],['hidden-region','region'],['hidden-street','street'],['hidden-warehouse-number','warehouseNumber'],['hidden-warehouse-type','warehouseType']])set(id,legacy[key]);const label=[legacy.warehouseType,legacy.warehouseNumber,legacy.street].filter(Boolean).join(': ');set('hidden-warehouse',label);placeholder(label||'Оберіть місто та відділення');}
 
-  console.log("🔧 Ініціалізуємо Nova Poshta Widget...");
+  if(initial.selectedCity?.ref){
+   selectedCity=initial.selectedCity;region.value=selectedCity.region||'';set('hidden-city',selectedCity.name);set('hidden-region',selectedCity.region);
+   const saved=initial.warehouse;if(saved?.ref){warehouses=[saved];select.replaceChildren(new Option(saved.name,saved.ref));select.value=saved.ref;select.disabled=false;selectWarehouse();}
+   const r=begin();if(restoreCityRegion&&!selectedCity.region)void (async()=>{try{const cities=await directory('cities',selectedCity.name,r.signal);if(!active(r))return;const match=cities.find(c=>c.ref===selectedCity.ref);if(match){selectedCity=match;region.value=match.region||'';set('hidden-region',match.region);}}catch{}})();void (async()=>{try{const items=(await directory('warehouses',selectedCity.ref,r.signal)).filter(warehouseFilter);if(!active(r))return;warehouses=items;select.replaceChildren(new Option(items.length?'Оберіть відділення':'Відділень не знайдено',''),...items.map(w=>new Option(w.name,w.ref)));select.disabled=!items.length;select.value=items.some(w=>w.ref===saved?.ref)?saved.ref:'';selectWarehouse();if(notifyOnRestore)onChange();}catch(e){if(active(r))status.textContent=message(e);}})();
+  }else if(!initial.legacy&&city.value.trim().length>=3){searchCity(false);}
+ }
+ signal.addEventListener('abort',()=>{cancel();hide();},{once:true});
+ return {reset,draftState:()=>({cityText:city.value,district:district.value,selectedCity,legacy,warehouse:warehouses.find(w=>w.ref===select.value)||null}),snapshot:()=>({cityRef:selectedCity?.ref||'',warehouseRef:select.value,city:q('hidden-city').value,region:q('hidden-region').value,district:district.value,warehouse:q('hidden-warehouse').value,street:q('hidden-street').value,warehouseNumber:q('hidden-warehouse-number').value,warehouseType:q('hidden-warehouse-type').value})};
+}
 
-  container.innerHTML = `
-    <div class="space-y-4 relative">
-      <div>
-        <label class="block text-sm font-medium">📦 Введіть місто</label>
-        <input type="text" id="np-city-input" class="w-full px-2 py-1 border rounded" placeholder="Почніть вводити назву міста...">
-        <ul id="np-city-suggestions" class="absolute z-10 bg-white border w-full mt-1 rounded shadow max-h-40 overflow-y-auto hidden"></ul>
-      </div>
-      <div>
-        <label class="block text-sm font-medium">🌐 Область</label>
-        <input type="text" id="np-region-display" class="w-full px-2 py-1 border rounded bg-gray-100" readonly>
-      </div>
-      <div>
-        <label class="block text-sm font-medium">🏞️ Район (необов'язково)</label>
-        <input type="text" id="region" name="region" placeholder="Наприклад: Подільський" class="w-full px-2 py-1 border rounded" />
-      </div>
-      <div>
-        <label class="block text-sm font-medium">📦 Відділення</label>
-        <select id="np-warehouse-select" class="w-full px-2 py-1 border rounded" disabled>
-          <option>Спочатку оберіть місто</option>
-        </select>
-      </div>
-    </div>
-  `;
-
-  // === helpers ===
-  function setHiddenAndNotify(id, val) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.value = val ?? "";
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  function readDraft() {
-    try { return JSON.parse(localStorage.getItem("customerDraft_v2") || "null"); }
-    catch { return null; }
-  }
-
-  const input = document.getElementById("np-city-input");
-  const regionDisplay = document.getElementById("np-region-display");
-  const warehouseSelect = document.getElementById("np-warehouse-select");
-  const suggestionsBox = document.getElementById("np-city-suggestions");
-  const districtInput = document.getElementById("region");
-
-  let cities = [];
-  let cityData = null;
-  let warehouses = [];
-
-  // --- search city ---
-  input.addEventListener("input", async () => {
-    const query = input.value.trim();
-    if (query.length < 3) {
-      suggestionsBox.classList.add("hidden");
-      return;
-    }
-    try {
-      const res = await fetch('/.netlify/functions/shipping-directory?'+new URLSearchParams({kind:'cities',q:query}));
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'NP_DIRECTORY_UNAVAILABLE_01543');
-      cities = (json.items||[]).map(c=>({Ref:c.ref,Description:c.name,AreaDescription:c.region,SettlementTypeDescription:c.district}));
-      suggestionsBox.replaceChildren(...cities.map(c=>{const li=document.createElement('li');li.className='px-2 py-1 hover:bg-blue-100 cursor-pointer';li.textContent=c.Description;li.dataset.npRef=c.Ref;return li;}));
-      suggestionsBox.classList.remove("hidden");
-    } catch (err) {
-      console.error("❌ Помилка при пошуку міста:", err);
-    }
-  });
-
-  // --- city pick ---
-  suggestionsBox.addEventListener("click", (e) => {
-    if (e.target.tagName !== "LI") return;
-    const selectedText = e.target.textContent;
-    input.value = selectedText;
-    suggestionsBox.classList.add("hidden");
-
-    cityData = cities.find(c => c.Ref === e.target.dataset.npRef);
-    if (!cityData) return;
-
-    regionDisplay.value = cityData.AreaDescription;
-
-    // sync hidden + reset warehouse info
-    setHiddenAndNotify("hidden-city", cityData.Description);
-    setHiddenAndNotify("hidden-region", cityData.AreaDescription);
-    setHiddenAndNotify("hidden-district", districtInput?.value || "");
-    setHiddenAndNotify("hidden-warehouse", "");
-    setHiddenAndNotify("hidden-street", "");
-    setHiddenAndNotify("hidden-warehouse-number", "");
-    setHiddenAndNotify("hidden-warehouse-type", "");
-
-    loadWarehouses(cityData.Ref);
-  });
-
-  // --- warehouses loader ---
-  async function loadWarehouses(cityRef, preferText = null) {
-    try {
-      const res = await fetch('/.netlify/functions/shipping-directory?'+new URLSearchParams({kind:'warehouses',cityRef:cityRef}));
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'NP_DIRECTORY_UNAVAILABLE_01543');
-      warehouses = (json.items||[]).map(w=>({Ref:w.ref,Description:w.name,Number:w.number,ShortAddress:w.address,TypeOfWarehouse:w.typeRef}));
-
-      warehouseSelect.replaceChildren(...warehouses.map(w=>{const option=document.createElement('option');option.value=w.Description;option.textContent=w.Description;return option;}));
-      warehouseSelect.disabled = warehouses.length === 0;
-
-      let targetText = preferText;
-      if (targetText) {
-        const norm = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
-        const numberMatch = String(targetText).match(/№\s*(\d+)/u);
-        const number = numberMatch?.[1] || '';
-        const streetHint = norm(String(targetText).split(':').slice(1).join(':'));
-
-        const matched = warehouses.find((w) => norm(w.Description) === norm(targetText)) ||
-          warehouses.find((w) => number && (
-            String(w.Number || '') === number ||
-            new RegExp(`№\\s*${number}(?:\\D|$)`, 'u').test(String(w.Description || ''))
-          ) && (!streetHint || norm(w.Description).includes(streetHint)));
-
-        if (matched) targetText = matched.Description;
-      }
-      if (!targetText && warehouses.length > 0) targetText = warehouses[0].Description;
-
-      if (targetText) {
-        const exists = warehouses.some((w) => w.Description === targetText);
-        if (exists) {
-          warehouseSelect.value = targetText;
-          updateSelectedWarehouse(targetText);
-        } else {
-          const opt = document.createElement('option');
-          opt.value = targetText;
-          opt.textContent = targetText;
-          warehouseSelect.appendChild(opt);
-          warehouseSelect.value = targetText;
-        }
-      }
-
-      warehouseSelect.onchange = () => updateSelectedWarehouse(warehouseSelect.value);
-      districtInput.oninput = () => updateSelectedWarehouse(warehouseSelect.value);
-    } catch (err) {
-      console.error("❌ Помилка при завантаженні відділень:", err);
-    }
-  }
-
-  // --- warehouse change + sync hidden ---
-  function updateSelectedWarehouse(selectedText) {
-    const warehouse = warehouses.find(w => w.Description === selectedText);
-    if (!warehouse) {
-      console.warn("❌ Не знайдено відділення:", selectedText);
-      return;
-    }
-    const lowerText = selectedText.toLowerCase();
-
-    // number
-    let number = warehouse.Number || "1";
-    const m = selectedText.match(/№\s?(\d+)/);
-    if (m) number = m[1];
-    const warehouseNumber = `№${number}`;
-
-    // type
-    let type = "невідомий тип";
-    if (lowerText.includes("поштомат")) type = "ПОШТОМАТ";
-    else if (lowerText.includes("до 10 кг")) type = "до 10 кг";
-    else if (lowerText.includes("до 30 кг")) type = "до 30 кг";
-
-    // formatted number
-    let formattedWarehouseNumber = warehouseNumber;
-    if (lowerText.includes("мобільне")) formattedWarehouseNumber = `Мобільне відділення ${warehouseNumber}`;
-    else if (lowerText.includes("склад")) formattedWarehouseNumber = `СКЛАД ${warehouseNumber}`;
-    else if (lowerText.includes("пункт")) formattedWarehouseNumber = `ПУНКТ ${warehouseNumber}`;
-
-    // street
-    const street = selectedText.split(":")[1]?.trim() || warehouse.ShortAddress || "";
-
-    const result = {
-      city: cityData?.Description || "",
-      region: cityData?.AreaDescription || "",
-      district: districtInput?.value || "",
-      warehouse: selectedText,
-      street,
-      warehouseNumber: formattedWarehouseNumber,
-      warehouseType: type
-    };
-
-    // sync hidden (+ тригеримо 'input' → submit-all.js збереже драфт)
-    setHiddenAndNotify("hidden-city", result.city);
-    setHiddenAndNotify("hidden-region", result.region);
-    setHiddenAndNotify("hidden-district", result.district);
-    setHiddenAndNotify("hidden-warehouse", result.warehouse);
-    setHiddenAndNotify("hidden-street", result.street);
-    setHiddenAndNotify("hidden-warehouse-number", result.warehouseNumber);
-    setHiddenAndNotify("hidden-warehouse-type", result.warehouseType);
-
-    if (typeof callback === "function") callback(result);
-  }
-
-  // === 🔄 АВТОВІДНОВЛЕННЯ З ДРАФТУ ===
-  (async function restoreFromDraftIntoWidget() {
-    const d = readDraft();
-    if (!d || !d.city) return;                 // нема що відновлювати
-
-    // 1) заповнюємо видимі поля міста/області/району
-    input.value = d.city;
-    regionDisplay.value = d.region || "";
-    districtInput.value = d.district || "";
-
-    // 2) знаходимо реф міста і підтягуємо склади
-    try {
-      const res = await fetch('/.netlify/functions/shipping-directory?'+new URLSearchParams({kind:'cities',q:d.city}));
-      const js = await res.json();
-      if(!res.ok) throw new Error(js.error || 'NP_DIRECTORY_UNAVAILABLE_01543');
-      const list=(js.items||[]).map(c=>({Ref:c.ref,Description:c.name,AreaDescription:c.region}));
-      // беремо точний збіг по назві, або перший
-      cityData = list.find(c => c.Description === d.city) || list[0];
-      if (!cityData) return;
-
-      // одразу синхронізуємо hidden значення міста/області
-      setHiddenAndNotify("hidden-city", cityData.Description);
-      setHiddenAndNotify("hidden-region", cityData.AreaDescription);
-      setHiddenAndNotify("hidden-district", districtInput.value);
-
-      // 3) підтягуємо склади і ставимо той, що в драфті
-      await loadWarehouses(cityData.Ref, d.warehouse || null);
-    } catch (e) {
-      console.warn("⚠️ Не вдалося відновити адресу з драфту:", e);
-    }
-  })();
+// Shared, safe diagnostic text for both CRM address layouts and sender lookups.
+export function novaPoshtaDirectoryMessage(e){
+ const code=/^[A-Z0-9_]+$/.test(e?.message||'')?e.message:'';
+ const hint=code==='NP_API_NOT_CONFIGURED_01542'?'API Нової пошти не налаштовано на сервері.':code.includes('DENIED')||code==='HTTP_403'?'Сервер не дозволив цей запит. Перевірте доступи TEST.':code.includes('PROVIDER_ERROR')?'Нова пошта відхилила запит. Перевірте API-ключ та його доступ у кабінеті.':code.includes('RATE_LIMIT')?'Забагато запитів. Повторіть через хвилину.':code.includes('UPSTREAM_UNAVAILABLE')?'Нова пошта не відповіла. Повторіть пошук.':'Не вдалося завантажити довідник. Повторіть запит.';
+ return hint+(code?' ['+code+']':'');
 }

@@ -1,5 +1,12 @@
+import {loadAuthorizedStorageReferenceState01210,collectStorageReferences01210} from './storage-reference-resolvers-01210.mjs';
+import {startWebsiteSync01695A2} from './crm-website-sync-01695a2.mjs';
+import {publicShopCart01694A5} from './published-shop-cart-01694a5.mjs';
+import {createDeliverySettings01693B} from './crm-delivery-settings-01693b.mjs';
+import {createTemplateStore01692E1} from './crm-template-store-01692e1.mjs';
+import {createTelegramLedger01692E} from './crm-telegram-ledger-01692e.mjs';
 import {readCrmSessionTarget01685} from './crm-session-environment-01685.mjs';
-import {createCrmSecureData01684} from './crm-secure-data-01684.mjs';
+import {autoNpSettings01693,createAutoNpCycle01693,createPersistentNp01693B,startPersistentNp01693B} from './crm-delivery-scheduler-01693.mjs';
+import {makeSheetsReader01684,createCrmSecureData01684} from './crm-secure-data-01684.mjs';
 import {adminCrmConnection01683,crmConnectionStatus01683} from './crm-connection-01683.mjs';
 import {FAST_MODE,normalizeFastPlan} from './marketplace-fast-catalog-core-01624h.mjs';
 import {commitFastCatalog01624H} from './commerce-snapshot-service.mjs';
@@ -32,6 +39,7 @@ import {placeDirectCheckout01570,directCheckoutStatus01570} from './orders-direc
 import {renewOrderedShopCart01573} from './orders-direct-reorder-01573.mjs';
 import {provePublishedCart01551} from './shipping-public-cart-01551.mjs';
 import {pool} from './db.mjs';
+import {createCrmPermissionEvents01690A} from './crm-permission-events-01690a.mjs';
 import {classifyProtectedAction01600} from './access-enforcement-core-01600.mjs';
 import {classifyTenantIsolationAction01605D} from './access-audit-core-01605d.mjs';
 import {classifyLegacyReadAction01605E} from './access-audit-core-01605e.mjs';
@@ -78,7 +86,7 @@ import {verifyDelegatedUploadOwner01621} from './delegated-media-owner-01621.mjs
 import {registerUser01084,loginUser01084,createSessionForUser01581,activatePasswordForUser01084,revokeSession01084,revokeAllUserSessions01084} from './auth-service-01084.mjs';
 import {applyCors,sendJson,sendNoContent,readJson,readBuffer,requestId} from './http-utils.mjs';
 import {readSitePublishingJson01609C} from './site-publish-upload-01609c.mjs';
-import {commitSelectiveProducts01626,loadSnapshot,replaceSnapshot,resetSnapshot,atomicCatalogEdit01606D,bulkSetProductStatus01523,previewProductReplacement01528,executeProductReplacement01528,listResource,getResource,createResource,updateResource,deleteResource,getSeo,updateSeo,RESOURCE_PATHS_01071} from './commerce-snapshot-service.mjs';
+import {commitSmartMedia01696B12,commitSelectiveProducts01626,loadSnapshot,replaceSnapshot,resetSnapshot,atomicCatalogEdit01606D,bulkSetProductStatus01523,previewProductReplacement01528,executeProductReplacement01528,listResource,getResource,createResource,updateResource,deleteResource,getSeo,updateSeo,RESOURCE_PATHS_01071} from './commerce-snapshot-service.mjs';
 import {resolveCategoryPath01490,previewCategoryMerge01490,executeCategoryMerge01490} from './marketplace-category-identity-01490.mjs';
 import {getAuthorizedPlatformSnapshot,createAuthorizedWorkspace,createAuthorizedStore} from './platform-service.mjs';
 import {storeSiteLinksView01625,changeStoreSiteLink01625} from './store-site-links-service-01625.mjs';
@@ -92,7 +100,7 @@ import {listAuthorizedInventory01077,listAuthorizedInventoryReservations01077,de
 import {listAuthorizedShippingProviders01078,listAuthorizedSellerDeliveries01078,updateAuthorizedSellerDelivery01078,simulateAuthorizedSellerDelivery01078} from './marketplace-shipping-service.mjs';
 import {getDeploymentStatus01080,sanitizeImportSource01080} from './deployment-service.mjs';
 import {importLocalOperationalBundle01080} from './deployment-local-import-service.mjs';
-import {getCloudMediaStorageInfo01081,listAuthorizedCloudMediaAssets01081,beginAuthorizedCloudMediaUpload01081,completeAuthorizedCloudMediaUpload01081,uploadAuthorizedCloudMediaBytes01108,deleteAuthorizedCloudMediaAsset01081,getPublicCloudMediaDelivery01081,resolveAuthorizedMediaTrafficSite01206} from './media-cloud-service.mjs';
+import {getCloudMediaStorageInfo01081,listAuthorizedCloudMediaAssets01081,beginAuthorizedCloudMediaUpload01081,completeAuthorizedCloudMediaUpload01081,uploadAuthorizedCloudMediaBytes01108,deleteAuthorizedCloudMediaAsset01081,getPublicCloudMediaDelivery01081,resolveAuthorizedMediaTrafficSite01206,readModerationSource01696B123,replaceModerationSource01696B123} from './media-cloud-service.mjs';
 import {fetchRemoteImage01396} from './media-remote-image-01396.mjs';
 import {listMarketplaceImportRollbacks01397,previewMarketplaceImportRollback01397,restoreMarketplaceImportRollback01397} from './marketplace-import-rollback-01397.mjs';
 import {getGoogleSheetsOAuthStatus01398,startGoogleSheetsOAuth01398,completeGoogleSheetsOAuth01398,readPrivateGoogleSheet01398,disconnectGoogleSheetsOAuth01398} from './google-sheets-oauth-01398.mjs';
@@ -167,7 +175,11 @@ async function crmStatic01581(req,res,parts){
   if(!types[ext])return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});
   try{const data=await readFile(new URL('../public/crm/'+target,import.meta.url));res.writeHead(200,{'content-type':types[ext],'cache-control':ext==='.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-length':data.length});return req.method==='HEAD'?res.end():res.end(data);}catch(e){if(e.code==='ENOENT'||e.code==='EISDIR')return sendJson(res,404,{error:'CRM_ASSET_NOT_FOUND_01581'});throw e;}
 }
-const secureCrmData01684=createCrmSecureData01684({withWriteLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{await c.query("SELECT pg_advisory_xact_lock(1690, 1)");return fn();}),sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
+const deliveryDb01693B={query:(...args)=>pool.query(...args)};
+const notifyDelivery01693B=async(storeId,event)=>{try{await pool.query('SELECT pg_notify($1,$2)',['st_crm_permissions_01690a',JSON.stringify({storeId,event})]);}catch{console.warn('[CRM DELIVERY 01693B] notification unavailable');}};
+const deliverySettings01693B=createDeliverySettings01693B(deliveryDb01693B,{notify:notifyDelivery01693B});
+const secureCrmData01684=createCrmSecureData01684({deliverySettings:deliverySettings01693B,withIntegrationLock:async(storeId,fn)=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1693, hashtext($1)) AS acquired',[storeId]);if(!r.rows[0]?.acquired)throw Object.assign(Error('CRM_DELIVERY_BUSY_01693B'),{statusCode:409});return fn();}),templateStore:createTemplateStore01692E1({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),telegramLedger:createTelegramLedger01692E({query:async(...args)=>(await import('./db.mjs')).pool.query(...args)}),withWriteLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{await c.query("SELECT pg_advisory_xact_lock(1690, 1)");return fn();}),sessionTarget:readCrmSessionTarget01685,restore:restoreCrmSession01682,policy:(scope,userId)=>accessPolicyService01597.myCrmAccess01677(scope,userId)});
+const crmPermissionEvents01690A=createCrmPermissionEvents01690A({connect:()=>{if(config.databasePoolMax<2)throw Object.assign(new Error('CRM_EVENT_STREAM_POOL_LIMIT_01690A'),{statusCode:503});return pool.connect();}});
 async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOrigin);if(req.method==='OPTIONS')return sendNoContent(res,204);res.setHeader('x-st-request-id',rid);const p=pathParts(req.url);
   if(p[0]==='crm'){if(p.length===1&&new URL(req.url,'http://localhost').pathname==='/crm')return ssoRedirect01581(res,'/crm/');return crmStatic01581(req,res,p);}
   // 01595 · Hosted ShiftTime ID only; user passwords must not be entered on merchant pages.
@@ -241,6 +253,19 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
       cookie=ssoLoginCookie01581(req,sso.sessionId);
     }
     return sendJson(res,200,{...publicOutput,requestId:rid},{...siteAccountHeaders01595,...cookie});
+  }
+  // 01694A5 — published cart transport, separate from owner-authenticated routes.
+  if(p[2]==='public'&&p[3]==='shop'&&p[4]==='cart'){
+    if(!publishedTrafficIdentity?.storeId||!publishedTrafficIdentity?.siteId)return sendJson(res,401,{error:'SHOP_PUBLIC_SITE_REQUIRED_01694A5',requestId:rid});
+    assertPublishedShippingRate01551(publishedTrafficIdentity.siteId,requestClientAddress01414(req));
+    const method=req.method,tail=p[5],itemId=p[6];let action='';
+    if(p.length===5)action=method==='GET'?'load':method==='DELETE'?'clear':'';
+    else if(p.length===6&&method==='POST')action=({refresh:'refresh',bundles:'add',quick:'quick'})[tail]||'';
+    else if(p.length===7&&tail==='items'&&itemId)action=method==='PATCH'?'quantity':method==='DELETE'?'remove':'';
+    if(!action)return sendJson(res,405,{error:'SHOP_PUBLIC_CART_ACTION_01694A5',requestId:rid});
+    const body=method==='POST'||method==='PATCH'?await readJson(req,{limit:16384}):{};
+    const out=await publicShopCart01694A5(publishedTrafficIdentity,String(req.headers['x-st-cart-id']||''),{action,body,itemId},{meta:{remoteAddress:requestClientAddress01414(req),userAgent:req.headers['user-agent']||''}});
+    return sendJson(res,200,{...out,requestId:rid},{'cache-control':'private, no-store','vary':'x-st-site-token, x-st-cart-id'});
   }
   // 01570: buyer's own published cart + site identity, no manager involvement.
   if(p[2]==='public'&&p[3]==='shop'&&p[4]==='direct-checkout'&&p.length===6){
@@ -445,7 +470,8 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   const session=await authenticateRequest(req);
   if(p[2]==='crm-data'&&p.length===4){
     res.setHeader('cache-control','private, no-store');
-    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='ttn'&&req.method==='POST'?await readJson(req,{limit:2048}):undefined});
+    if(p[3]==='events'&&req.method==='GET'){const storeId=String(req.headers['x-st-store-id']||''),origin=String(req.headers.origin||'');return crmPermissionEvents01690A.open(res,{session,storeId,authorize:()=>secureCrmData01684({session,storeId,origin,operation:'permissions',method:'GET'})});}
+    const data=await secureCrmData01684({session,storeId:String(req.headers['x-st-store-id']||''),origin:String(req.headers.origin||''),operation:p[3],method:req.method,body:p[3]==='template-settings'&&req.method==='POST'?await readJson(req,{limit:2000000}):['order-create','order-update'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:262144}):['ttn','ukr-status','order-archive','np-status'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:2048}):['delivery-settings','website-orders'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:131072}):['np-sender-directory','telegram-send','np-status-batch','order-archive-batch-check','order-archive-batch'].includes(p[3])&&req.method==='POST'?await readJson(req,{limit:32768}):p[3]==='order-contact'&&req.method==='POST'?await readJson(req,{limit:16384}):p[3]==='order-contact'&&req.method==='GET'?{orderGroup:new URL(req.url,'http://localhost').searchParams.get('orderGroup')}:['directory','order-archive-check','message-templates','website-orders'].includes(p[3])&&req.method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):undefined});
     return sendJson(res,200,data,{'cache-control':'private, no-store'});
   }
   if(req.method==='GET'&&p[2]==='auth'&&p[3]==='crm-session'&&p.length===4)return sendJson(res,200,await restoreCrmSession01682(session,req.headers['x-st-store-id'],new URL(req.url,'http://localhost').searchParams.get('redirectUri')),{'cache-control':'no-store'});
@@ -1091,6 +1117,11 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const mediaSiteId=verifiedSiteId||publishedSiteId;
     const mediaScope={...scope,actorUserId:session.userId,siteId:mediaSiteId};
     if(mediaSiteId){setTrafficScope01194(res,mediaScope);updateTrafficContext01201({siteId:mediaSiteId});}
+    if(p[3]==='moderation'&&p[4]&&['GET','PUT'].includes(req.method)&&p.length===5){
+      if(scope.role!=='owner')throw Object.assign(new Error('Модерація доступна лише власнику магазину.'),{statusCode:403});assertLegacyForUnmanaged01600(scope,protectedDecision01600,'admin');
+      const u=new URL(req.url,'http://localhost');if(req.method==='GET'){const info=u.searchParams.get('info')==='1',out=await readModerationSource01696B123(mediaScope,p[4],info);if(info)return sendJson(res,200,out);res.writeHead(200,{'content-type':out.mimeType,'content-length':out.bytes.length,'cache-control':'no-store'});return res.end(out.bytes);}
+      if(String(req.headers['content-type'])!=='image/webp')throw Object.assign(new Error('Очікується WebP.'),{statusCode:415});const bytes=await readBuffer(req,{limit:2*1024*1024});return sendJson(res,200,await replaceModerationSource01696B123(mediaScope,p[4],{revision:u.searchParams.get('revision'),sourceHash:u.searchParams.get('sourceHash')},bytes));
+    }
     if(req.method==='GET'&&p[3]==='storage'&&p[4]==='status')return sendJson(res,200,getCloudMediaStorageInfo01081());
     if(req.method==='POST'&&p[3]==='remote-image'&&p[4]==='fetch'){assertLegacyForUnmanaged01600(scope,protectedDecision01600);const body=await readJson(req,{limit:64*1024}),remote=await fetchRemoteImage01396(body?.url);const bytes=remote.bytes;res.__stTrafficOutboundBytes01194=bytes.length;res.writeHead(200,{'content-type':remote.mimeType,'content-length':bytes.length,'content-disposition':`attachment; filename="${remote.fileName.replace(/["\\]/g,'_')}"`,'x-st-remote-final-url':remote.finalUrl,'x-st-remote-source-bytes':String(remote.sizeBytes),'cache-control':'no-store'});return res.end(bytes);}
     if(req.method==='GET'&&p[3]==='assets'&&!p[4])return sendJson(res,200,await listAuthorizedCloudMediaAssets01081(scope));
@@ -1230,6 +1261,23 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   if(p[3]==='atomic-catalog'&&p.length===4&&req.method==='POST'){
     const input=await readJson(req,{limit:8*1024*1024});
     if(input?.mode===FAST_MODE)return commitFastEditorRequest01624H(input);
+    if(input?.mode==='smart-media-01696B12'){
+      if(['rename','connect-library','disconnect-library','delete-images','merge-duplicates','save-text-library'].includes(input.action)&&scope.role!=='owner')throw Object.assign(new Error(input.action==='delete-images'?'Видалення фото з прив’язками доступне власнику магазину.':'Керування тематичними бібліотеками доступне власнику магазину.'),{statusCode:403});
+      if(!['rename','update','create-topic','connect-library','disconnect-library','delete-images','merge-duplicates','save-text-library'].includes(input.action))throw Object.assign(new Error('Некоректна операція медіатеки.'),{statusCode:400});
+      if(['delete-images','merge-duplicates'].includes(input.action)){for(const permission of ['builder.media.delete','shop.products.delete']){const decision=await inspectProtectedAccess01600(scope,session.userId,{permission,siteId:'',legacy:'write'});assertLegacyForUnmanaged01600(scope,decision);}}
+      const mediaDecision=await inspectProtectedAccess01600(scope,session.userId,{permission:'shop.products.edit',siteId:'',legacy:'write',delegatedModuleRoute:!!delegatedProductLevels01621?.marketplace});
+      assertLegacyForUnmanaged01600(scope,mediaDecision);
+      if(delegatedProductLevels01621?.marketplace==='edit')assertDelegatedCatalogOperation01621(delegatedProductLevels01621,'media','update',{});
+      if(input.action==='delete-images'&&input.preview===true){
+        const snapshot=await loadSnapshot(scope);if(Number(snapshot.revision)!==input.expectedRevision)throw Object.assign(new Error('Медіатеку змінено. Оновіть дані.'),{statusCode:409});
+        if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>1000||input.ids.some(id=>typeof id!=='string'))throw Object.assign(new Error('Некоректний список фото.'),{statusCode:400});
+        const ids=new Set(input.ids),selected=(snapshot.media||[]).filter(m=>ids.has(m.id)&&m.kind==='image');if(selected.length!==ids.size)throw Object.assign(new Error('Список фото змінився.'),{statusCode:409});
+        const inventory=await loadAuthorizedStorageReferenceState01210(scope);const assetIds=new Set(),keys=new Set();for(const m of selected)for(const ref of collectStorageReferences01210(m)){if(ref.assetId)assetIds.add(ref.assetId);if(ref.objectKey)keys.add(ref.objectKey);}
+        const refs=inventory.references.filter(ref=>ref.siteId&&(assetIds.has(ref.assetId)||keys.has(ref.objectKey)));const sites=[...new Map(refs.map(ref=>[ref.siteId,ref.siteName||ref.siteId])).values()];
+        return sendJson(res,200,{sites,referenceCount:refs.length,revision:snapshot.revision,physicalRetained:true});
+      }
+      return sendJson(res,200,await commitSmartMedia01696B12({...scope,userId:session.userId},input));
+    }
     const plan=normalizeCatalogOperations01606D(input);
     // Inspect each distinct base permission from the authenticated DB. The initial read
     // permission for this endpoint does not authorize any mutations by itself.
@@ -1308,6 +1356,22 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
   }
   return sendJson(res,404,{error:'Not found',requestId:rid});
 }
-const server=http.createServer((req,res)=>{const rid=requestId(req);res.setHeader('x-st-request-id',rid);attachHttpTrafficMeter01194(req,res);runTrafficContext01201({requestId:rid,method:req.method,pathname:new URL(req.url||'/','http://localhost').pathname},()=>route(req,res,rid)).catch(err=>{console.error(`[${config.stage}]`,err);if(!res.headersSent){applyCors(req,res,config.corsOrigin);sendJson(res,err.statusCode||500,{error:err.message||'Internal Server Error',stage:config.stage,requestId:res.getHeader('x-st-request-id')||rid,...(err.statusCode===403&&/^ST_ACCESS_ACTION_DENIED_01600$/.test(String(err.code||err.message||''))?{requiredPermission:String(err.permission||''),accessDenialReason:String(err.denialReason||'missing-effective-permission')}:{})});}else res.end();});});
-server.listen(config.port,config.host,()=>{console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
-for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});
+const server=http.createServer((req,res)=>{const rid=requestId(req);res.setHeader('x-st-request-id',rid);attachHttpTrafficMeter01194(req,res);runTrafficContext01201({requestId:rid,method:req.method,pathname:new URL(req.url||'/','http://localhost').pathname},()=>route(req,res,rid)).catch(err=>{console.error(`[${config.stage}]`,err);if(!res.headersSent){applyCors(req,res,config.corsOrigin);sendJson(res,err.statusCode||500,{error:err.message||'Internal Server Error',...(Number.isInteger(err.upstreamStatus)&&err.upstreamStatus>=0&&err.upstreamStatus<=599?{upstreamStatus:err.upstreamStatus,upstreamReason:/^[A-Z_]{1,50}$/.test(err.upstreamReason||'')?err.upstreamReason:'UNKNOWN'}:{}),stage:config.stage,requestId:res.getHeader('x-st-request-id')||rid,...(err.statusCode===403&&/^ST_ACCESS_ACTION_DENIED_01600$/.test(String(err.code||err.message||''))?{requiredPermission:String(err.permission||''),accessDenialReason:String(err.denialReason||'missing-effective-permission')}:{})});}else res.end();});});
+let stopCrmNp01693B=()=>{};
+function startCrmAutoNp01693(){
+  const base=autoNpSettings01693(process.env);if(!base.enabled){if(process.env.CRM_TEST_NP_AUTO_ENABLED_01693==='true')console.warn('[CRM NP AUTO 01693] configuration incomplete; disabled');return;}
+  const reader=makeSheetsReader01684({target:'test'}),ids=[base.storeId,base.sheetId];
+  const report=data=>console.log('[CRM NP AUTO 01693]',JSON.stringify(data));
+  const getSettings=()=>deliverySettings01693B.npSettings(base.storeId);
+  const run=createAutoNpCycle01693({readOrders:reader,trackBatch:reader.trackNp,getSettings,detailed:true,
+   getCursor:async()=> (await pool.query('SELECT cursor_group FROM platform_crm_np_schedule_01693b WHERE store_id=$1 AND sheet_id=$2',ids)).rows[0]?.cursor_group||'',
+   saveCursor:async cursor=>pool.query('UPDATE platform_crm_np_schedule_01693b SET cursor_group=$3 WHERE store_id=$1 AND sheet_id=$2',[...ids,cursor]),
+   tryLock:async fn=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1690, 1) AS acquired');if(!r.rows[0]?.acquired)return null;return fn();})});
+  const tick=createPersistentNp01693B({getSettings,run,db:deliveryDb01693B,report,onComplete:result=>notifyDelivery01693B(base.storeId,result.changed?'orders.changed':'tracking.changed'),withScheduleLock:async(storeId,fn)=>(await import('./db.mjs')).withTransaction(async c=>{const r=await c.query('SELECT pg_try_advisory_xact_lock(1694, hashtext($1)) AS acquired',[storeId]);if(!r.rows[0]?.acquired)return null;return fn();})});
+  // Scheduler + Sheets write lock + one normal DB query, plus the existing SSE listener.
+  if(config.databasePoolMax<4){report({status:'disabled',reason:'CRM_NP_POOL_LIMIT_01693B'});return;}
+  report({status:'enabled',intervalMinutes:base.intervalMs/60000,persistent:true});stopCrmNp01693B=startPersistentNp01693B({tick,report});
+}
+let stopWebsiteSync01695A2=()=>{};
+server.listen(config.port,config.host,()=>{startCrmAutoNp01693();stopWebsiteSync01695A2=startWebsiteSync01695A2({transaction:async fn=>(await import('./db.mjs')).withTransaction(fn),reader:makeSheetsReader01684({target:'test'}),notify:notifyDelivery01693B,report:code=>console.warn('[CRM WEBSITE SYNC 01695A2]',code)});console.log(`[${config.stage}] ShiftTime Backend http://${config.host}:${config.port}`);startSupplierSyncScheduler01399();startNotificationPreferencesScheduler01417({enabled:config.notificationPreferencesSchedulerEnabled,pollSeconds:config.notificationPreferencesPollSeconds,maxJobs:config.notificationPreferencesMaxJobs});});
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopWebsiteSync01695A2();stopCrmNp01693B();stopSupplierSyncScheduler01399();stopNotificationPreferencesScheduler01417();server.close(async()=>{try{await closeTrafficRecorder01194();}finally{await pool.end();process.exit(0);}});});

@@ -53,7 +53,7 @@ Notes:
     <aside class="admin-aside">
       <button type="button" data-admin-tab="users"      class="admin-tab-btn">Користувачі</button>
       <button type="button" data-admin-tab="roles"      class="admin-tab-btn">Ролі</button>
-      <button type="button" data-admin-tab="visibility" class="admin-tab-btn">Видимість блоків</button>
+      
       <button type="button" data-admin-tab="settings"   class="admin-tab-btn">Загальні налаштування</button>
     </aside>
 
@@ -130,42 +130,6 @@ Notes:
             <button id="btnCreateRole" class="btn btn-primary sm">Створити роль</button>
           </div>
           <div class="card-body" id="admin-roles-container"><!-- roles render here --></div>
-        </div>
-      </section>
-
-      <!-- ========== VISIBILITY TAB ========== -->
-      <section data-admin-panel="visibility" class="admin-panel hidden">
-        <div class="card">
-          <div class="card-head">
-            <h3 class="card-title">Видимість блоків</h3>
-            <p class="muted">Увімкніть/вимкніть елементи інтерфейсу для вибраних ролей</p>
-          </div>
-
-          <div class="card-body stack">
-            <div class="item">
-              <div class="item-col">
-                <div class="item-title">Блок “Замовлення”</div>
-                <div class="muted">data-key="block-orders"</div>
-              </div>
-              <div class="item-actions row gap">
-                <label class="muted sm">Для ролі:</label>
-                <select class="input sm admin-role-select"></select>
-                <button class="btn btn-ghost sm admin-toggle-visibility" data-key="block-orders">Перемкнути</button>
-              </div>
-            </div>
-
-            <div class="item">
-              <div class="item-col">
-                <div class="item-title">Блок “Нова Пошта”</div>
-                <div class="muted">data-key="block-novaposhta"</div>
-              </div>
-              <div class="item-actions row gap">
-                <label class="muted sm">Для ролі:</label>
-                <select class="input sm admin-role-select"></select>
-                <button class="btn btn-ghost sm admin-toggle-visibility" data-key="block-novaposhta">Перемкнути</button>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 

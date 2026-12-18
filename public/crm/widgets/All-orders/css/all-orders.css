@@ -777,3 +777,60 @@
 [data-ao-scroll-settings-modal]{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#000b;padding:16px;}
 [data-ao-scroll-settings-modal] [role=dialog]{width:min(440px,94vw);background:#09090b;color:#f4f4f5;border:1px solid #3f3f46;border-radius:16px;padding:20px;box-shadow:0 20px 40px #0008;}
 [data-ao-scroll-settings-modal] [data-ao-scroll-option]{display:flex;justify-content:space-between;align-items:center;gap:16px;border:1px solid #3f3f46;border-radius:12px;padding:16px;}
+
+#ordersWidget .ao-ttn-control[role="button"]{cursor:pointer;}
+
+#ordersWidget .ao-edit-enabled{display:inline-flex;align-items:center;justify-content:center;border:1px solid rgba(14,165,233,.4);background:rgba(8,47,73,.4);color:#7dd3fc;cursor:pointer;margin:2px;padding:4px 6px;}
+#ordersWidget .ao-edit-enabled:hover{border-color:#38bdf8;background:#0284c7;color:white;}
+/* Original 00084 manual UkrPost dialog: local utility equivalents (no CDN runtime). */
+#ukr-post-status-modal{position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7);}
+#ukr-post-status-modal [role=dialog]{width:100%;max-width:448px;border-radius:16px;border:1px solid rgba(14,165,233,.4);background:#09090b;padding:20px;box-shadow:0 20px 40px #0008;color:#e4e4e7;max-height:90vh;overflow:auto;}
+#ukr-post-status-modal [role=dialog]>div:first-child{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px;}
+#ukr-post-status-modal h3{font-size:18px;font-weight:600;color:#bae6fd;margin:0;}
+#ukr-post-status-modal p{font-size:12px;color:#a1a1aa;margin-top:4px;}
+#ukr-post-status-modal label{display:flex;align-items:center;gap:12px;cursor:pointer;border-radius:12px;border:1px solid #27272a;background:#18181bb3;padding:10px 12px;margin-top:8px;color:#bae6fd;font-size:14px;}
+#ukr-post-status-modal label:hover{border-color:#0ea5e980;background:#082f4960;}
+#ukr-post-status-modal input[type=radio]{width:16px;height:16px;accent-color:#0ea5e9;}
+#ukr-post-status-modal label span{display:inline-flex;align-items:center;gap:8px;}
+#ukr-post-status-modal label span span{width:8px;height:8px;border-radius:50%;background:#38bdf8;}
+#ukr-post-status-modal [role=dialog]>div:last-child{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
+#ukr-post-status-modal button{border:1px solid #3f3f46;color:#d4d4d8;padding:8px 16px;border-radius:8px;background:transparent;font-size:14px;}
+#ukr-post-status-modal [data-ukr-close]{padding:0;width:32px;height:32px;border-radius:50%;}
+#ukr-post-status-modal [data-ukr-save]{border-color:#0ea5e980;background:#0284c7;color:#fff;font-weight:600;}
+#ukr-post-status-modal button:disabled{opacity:.55;cursor:default;}
+#ordersWidget .ow-badge[role=button]{cursor:pointer;}
+
+/* Archive is a separate view of the existing order table. */
+#ordersWidget .ao-archive-switch{display:inline-flex;align-items:center;min-height:34px;white-space:nowrap;padding:0 10px;border:1px solid #71717a;border-radius:5px;background:transparent;color:#fff;font-size:12px;cursor:pointer;}
+
+/* 01692E2: group selection is an independent grid column, not a replacement for row expansion. */
+#ordersWidget .ao-bulk-tool{position:relative;display:inline-flex;align-items:stretch;flex-shrink:0;border:1px solid #71717a;border-radius:5px;height:34px;box-sizing:border-box;color:#fff;}
+#ordersWidget .ao-bulk-toggle{width:32px;display:grid;place-items:center;cursor:pointer;margin:0;}
+#ordersWidget .ao-bulk-tool input,#ordersWidget .ao-bulk-cell input{width:15px;height:15px;accent-color:#16a34a;cursor:pointer;margin:0;}
+#ordersWidget .ao-bulk-arrow{border:0;border-left:1px solid #71717a;color:inherit;background:transparent;width:22px;padding:0;font-size:13px;cursor:pointer;}
+#ordersWidget .ao-bulk-panel{position:absolute;top:calc(100% + 5px);left:0;z-index:200;width:205px;background:#1b1c20;border:1px solid #71717a;border-radius:6px;padding:8px;color:#eee;box-shadow:0 5px 15px #0008;}
+#ordersWidget .ao-bulk-tool [hidden]{display:none!important;}
+#ordersWidget .ao-bulk-count{font-size:12px;padding:4px;}
+#ordersWidget .ao-bulk-action{display:block;width:100%;text-align:left;background:#27272a;color:#f5f5f5;border:1px solid #52525b;border-radius:4px;padding:7px 9px;font-size:13px;}
+#ordersWidget .ao-bulk-action:disabled,#ordersWidget .ao-bulk-arrow:disabled{opacity:.45;cursor:not-allowed;}
+#ordersWidget .ao-bulk-cell{display:flex;align-items:center;justify-content:center;min-width:0;}
+
+/* 01692E2A: modal uses the existing dark CRM palette, native dialog top layer. */
+#ordersWidget .ao-archive-dialog{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#18181b;color:#f4f4f5;border:1px solid #52525b;border-radius:12px;padding:20px;box-shadow:0 20px 50px #0008;font:14px/1.5 system-ui,sans-serif;}
+#ordersWidget .ao-archive-dialog::backdrop{background:#0009;}
+#ordersWidget .ao-archive-title{font-size:17px;font-weight:600;margin:0 0 12px;}
+#ordersWidget .ao-archive-message{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;}
+#ordersWidget .ao-archive-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;}
+#ordersWidget .ao-archive-actions button{color:#f4f4f5;background:#3f3f46;border:1px solid #71717a;border-radius:6px;padding:8px 15px;cursor:pointer;}
+#ordersWidget .ao-archive-actions .ao-archive-primary{background:#374151;border-color:#64748b;}
+#ordersWidget .ao-archive-actions button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}
+
+/* 01692E2C: conflict comparison in the existing archive dialog. */
+#ordersWidget .ao-conflict-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;white-space:normal;}
+#ordersWidget .ao-conflict-version{border:1px solid #52525b;border-radius:6px;padding:10px;overflow-wrap:anywhere;}
+#ordersWidget .ao-conflict-version strong{display:block;margin-bottom:8px;}
+#ordersWidget .ao-conflict-item{border-top:1px solid #3f3f46;margin-top:5px;padding-top:5px;}
+#ordersWidget .ao-conflict-columns{color:#fbbf24;margin:8px 0;}
+#ordersWidget .ao-conflict-actions{flex-wrap:wrap;justify-content:stretch;}
+#ordersWidget .ao-conflict-actions button{flex:1 1 45%;}
+#ordersWidget .ao-archive-origin{display:block;color:#fbbf24;font-size:10px;white-space:normal;}

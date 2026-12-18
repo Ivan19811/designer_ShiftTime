@@ -195,6 +195,7 @@
            root.querySelector('textarea');
   }
   function insertAtCursor(textarea, text) {
+    if(!textarea||textarea.disabled||textarea.readOnly)return;
     if (!textarea) return;
     const start = textarea.selectionStart ?? textarea.value.length;
     const end   = textarea.selectionEnd   ?? textarea.value.length;
@@ -207,7 +208,7 @@
   // ─────────────────────────────────────────────────────────────
   // 4) Побудова меню
   // ─────────────────────────────────────────────────────────────
-  function buildMenu(host, editor) {
+  function buildMenu(host, editor, signal) {
     ensureCss();
 
     const wrap = document.createElement('div');
@@ -275,7 +276,7 @@
     btn.addEventListener('click', () => menu.classList.toggle('logic-hidden'));
     document.addEventListener('click', (e) => {
       if (!wrap.contains(e.target)) menu.classList.add('logic-hidden');
-    });
+    },{signal});
   }
 
   function escapeHtml(s=''){
@@ -287,7 +288,7 @@
   // ─────────────────────────────────────────────────────────────
   // 5) Публічна функція
   // ─────────────────────────────────────────────────────────────
-  function mountLogicSnippets(host=document) {
+  function mountLogicSnippets(host=document,signal) {
     const editor = findEditor(host) || findEditor(document);
     if (!editor) { console.warn('[logic] textarea не знайдено'); return; }
 
@@ -299,7 +300,7 @@
       host;
 
     if (slot.querySelector('#logic-btn')) return; // вже змонтовано
-    buildMenu(slot, editor);
+    buildMenu(slot, editor,signal);
   }
 
 

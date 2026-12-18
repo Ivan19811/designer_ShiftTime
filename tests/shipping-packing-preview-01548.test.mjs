@@ -24,11 +24,17 @@ test('move accessory across bundles changes placement only, never canonical pare
   assert.equal(plan.packages[0].accessories[1].parentItemId,'main50');
   assert.equal(items[3].parentItemId,'main50');
 });
-test('a separately packed main cannot receive accessory',()=>{
-  const {items,catalog}=fixture({lockFirst:true});const plan=buildPackingPlan01548(items,catalog);
-  assert.equal(plan.packages[0].accessories.length,0);
-  assert.equal(plan.unassigned.length,1);
-  assert.throws(()=>buildPackingPlan01548(items,catalog,[{unitKey:'case:1',packageId:'main40:1'}]),{code:'NP_PACKING_MOVE_NOT_ALLOWED_01548'});
+test('separate main still accepts compatible accessories, each main unit has own place',()=>{
+  const {items,catalog}=fixture({lockFirst:true});items[0].quantity=2;
+  const plan=buildPackingPlan01548(items,catalog);
+  assert.equal(plan.numberOfPackages,3);
+  assert.deepEqual(plan.packages.slice(0,2).map(p=>p.accessories.length),[1,0]);
+  assert.deepEqual(plan.packages.slice(0,2).map(p=>p.weightKg),[10,7]);
+  assert.equal(plan.packages[0].separatePackage,true);
+  assert.equal(plan.packages[0].locked,false);
+  assert.equal(plan.unassigned.length,0);
+  const moved=buildPackingPlan01548(items,catalog,[{unitKey:'cover:1',packageId:'main40:2'}]);
+  assert.deepEqual(moved.packages.slice(0,2).map(p=>p.weightKg),[7,10]);
 });
 test('reject physically too large accessory in destination',()=>{
   const {items,catalog}=fixture({smallSecond:true});
@@ -75,7 +81,31 @@ test('01549 destination hints distinguish allowed, dimensions and locked package
   assert.equal(tooLarge.allowedDestinations['cover:1']['main40:1'],'dimensions');
   // The incompatible lid can remain unassigned, but never be auto-fitted.
   assert.equal(tooLarge.unassigned.some(x=>x.unitKey==='cover:1'),true);
-  catalog.products.find(p=>p.id==='pan50').shipping01547.separatePackage=true;
+  catalog.products.find(p=>p.id==='case50').shipping01547.separatePackage=true;
   const locked=buildPackingPlan01548(items,catalog);
-  assert.equal(locked.allowedDestinations['cover:1']['main50:1'],'locked');
+  assert.equal(locked.allowedDestinations['cover:1']['case:1'],'locked');
+});
+
+test('01694A2 two separate pans and independently packed lid create exactly three places',()=>{
+  const {items,catalog}=fixture({lockFirst:true});items[0].quantity=2;
+  catalog.products.find(p=>p.id==='cover50').shipping01547.separatePackage=true;
+  const plan=buildPackingPlan01548(items.slice(0,2),catalog);
+  assert.equal(plan.numberOfPackages,3);assert.deepEqual(plan.packages.map(p=>p.weightKg),[7,7,3]);
+  assert.equal(plan.unassigned.length,0);assert.equal(plan.packages[2].locked,true);
+});
+test('01694A2 preserve known measurements without inventing unknown values',()=>{
+  const {items,catalog}=fixture({lockFirst:true});
+  Object.assign(catalog.products[0].shipping01547,{widthCm:null,heightCm:null});
+  const plan=buildPackingPlan01548(items,catalog);
+  assert.deepEqual(plan.packages[0].dimensions,[40,null,null]);assert.equal(plan.packages[0].weightKg,10);
+  assert.ok(plan.warnings.includes('NP_PACKING_MEASUREMENTS_MISSING_01548'));
+  catalog.products[0].shipping01547.weightKg=null;
+  const unknown=buildPackingPlan01548(items,catalog);
+  assert.equal(unknown.packages[0].weightKg,null);assert.equal(unknown.packages[0].accessories[0].weightKg,3);
+});
+test('01694A2 unflagged service does not create a parcel or increase mass',()=>{
+  const {items,catalog}=fixture({lockFirst:true});
+  catalog.products.at(-1).shipping01547=spec(10,10,10,50,true);
+  const plan=buildPackingPlan01548(items,catalog);
+  assert.equal(plan.serviceLines,1);assert.equal(plan.numberOfPackages,2);assert.equal(plan.packages.reduce((n,p)=>n+p.weightKg,0),19);
 });

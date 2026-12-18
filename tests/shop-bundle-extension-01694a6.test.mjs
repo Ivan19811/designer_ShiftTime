@@ -1,0 +1,16 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {resolveAuthoredBundleAddition01694A6} from '../src/vendor/marketplace-cart/marketplace-product-bundle-01534.mjs';
+import {validatePublicBundle01694A5,publicShopCart01694A5} from '../src/published-shop-cart-01694a5.mjs';
+const p=(id,role,price)=>({id,name:id,catalogRole01472:role,price,stock:100,active:true,status:'active',categoryIds:['c']});
+const v=(id,productId,price,refs=[])=>({id,productId,price,stock:100,active:true,status:'active',sku:id,options:{size:'50'},accessoryTargets01485:{mode:'explicit',refs}});
+const state={products:[p('pan','product',1200),p('lid','accessory',430),p('print','service',200)],categories:[{id:'c'}],attributes:[{id:'size',key:'size'}],variants:[v('pan50','pan',1200),v('lid50','lid',430,[{productId:'pan',variantId:'pan50'}]),v('print50','print',200,[{productId:'lid',variantId:'lid50'}])]};
+const scope={siteId:'s',storeId:'store'};
+const base={siteId:'s',productId:'pan',variantId:'pan50',variantSku:'pan50',quantity:1,accessories:[],services:[]};
+const parent={id:'cartitem_abc',bundleId:'bundle_1',componentKind:'main',productId:'pan',variantId:'pan50',quantity:1};
+const lid={id:'cartitem_lid',bundleId:'bundle_1',parentItemId:parent.id,componentKind:'accessory',productId:'lid',variantId:'lid50',quantity:1};
+const attach={...base,attachToItemId:parent.id};
+test('main then lid uses only a lid line and canonical parent',()=>{assert.deepEqual(resolveAuthoredBundleAddition01694A6(state,base).lines.map(x=>x.kind),['main']);const r=resolveAuthoredBundleAddition01694A6(state,{...attach,accessories:['lid']},[parent]);assert.equal(r.parent.id,parent.id);assert.deepEqual(r.lines.map(x=>[x.kind,x.productId,x.price,x.dependsOnProductId]),[['accessory','lid',430,'pan']]);});
+test('service can be added after its accessory without re-adding either',()=>{const r=resolveAuthoredBundleAddition01694A6(state,{...attach,services:['print']},[parent,lid]);assert.deepEqual(r.lines.map(x=>[x.kind,x.productId,x.dependsOnProductId]),[['service','print','lid']]);});
+test('different variant, missing parent, invalid service and empty selection rejected',()=>{for(const [req,rows] of [[{...attach,accessories:['lid']},[]],[{...attach,variantId:'wrong',accessories:['lid']},[parent]],[{...attach,services:['print']},[parent]],[attach,[parent]]])assert.throws(()=>resolveAuthoredBundleAddition01694A6(state,req,rows));});
+test('public transport validates incremental request and validates parent inside service',()=>{const req={...attach,accessories:['lid']};assert.equal(validatePublicBundle01694A5(scope,req,state),null);assert.equal(validatePublicBundle01694A5(scope,req,state,[parent]).lines.length,1);assert.throws(()=>validatePublicBundle01694A5(scope,req,state,[]));assert.throws(()=>validatePublicBundle01694A5(scope,{...req,quantity:2},state));assert.throws(()=>validatePublicBundle01694A5(scope,{...req,price:1},state));});
+test('required accessory can be present in existing bundle',()=>{const required=structuredClone(state);required.products.find(x=>x.id==='lid').configuration={accessorySelection01637:'required'};assert.throws(()=>resolveAuthoredBundleAddition01694A6(required,base));assert.equal(resolveAuthoredBundleAddition01694A6(required,{...attach,services:['print']},[parent,lid]).lines.length,1);});

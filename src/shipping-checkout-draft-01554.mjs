@@ -51,9 +51,9 @@ export async function lockedSnapshot01554(db,scope,p,ctx){
   const livePlan=buildPackingPlan01548(projected.items,shippingCatalog,verifiedMoves);
   const liveFingerprint=packingFingerprint01548(projected.items,livePlan);
   if(liveFingerprint!==ctx.packingFingerprint||JSON.stringify(livePlan.packages.map(x=>[x.id,x.main.itemId,x.dimensions,x.weightKg,x.accessories.map(a=>a.unitKey)]))!==JSON.stringify(ctx.plan.packages.map(x=>[x.id,x.main.itemId,x.dimensions,x.weightKg,x.accessories.map(a=>a.unitKey)])))throw fail('NP_DRAFT_PACKING_CHANGED_01554');
-  const liveTrusted=validateMultiPlacePlan01551({...livePlan,siteId:p.siteId,cartId:p.cartId,previewOnly:true,layoutStale:false,moves:verifiedMoves},actual);
+  const liveTrusted=validateMultiPlacePlan01551({...livePlan,siteId:p.siteId,cartId:p.cartId,previewOnly:true,layoutStale:false,moves:verifiedMoves},actual,{allowCarrierTariff:p.carrierTariff===true});
   if(liveTrusted.seats!==p.expectedPlaces||Math.abs(liveTrusted.weightKg-p.expectedWeightKg)>.001||toCents(liveTrusted.declaredValue)!==p.expectedDeclaredCents)throw fail('NP_DRAFT_PACKING_CHANGED_01554');
-  return projected.items.map(i=>({itemId:i.id,productId:i.productId,variantId:i.variantId||'',sku:i.sku||'',componentKind:i.componentKind,quantity:i.quantity,unitPriceCents:toCents(i.unitPrice),lineTotalCents:toCents(i.lineTotal),parentItemId:i.parentItemId||null,bundleId:i.bundleId||null,title:str(i.title).slice(0,180)}));
+  return projected.items.map(i=>({itemId:i.id,productId:i.productId,variantId:i.variantId||'',sku:i.sku||'',componentKind:i.componentKind,quantity:i.quantity,unitPriceCents:toCents(i.unitPrice),lineTotalCents:toCents(i.lineTotal),parentItemId:i.parentItemId||null,bundleId:i.bundleId||null,title:str(i.title).slice(0,180),variantName:str(i.variantName).slice(0,100)}));
 }
 export async function createCheckoutDraft01554(scope,input,{preflight=checkoutPreflight01553,lookup=withClient,transaction=withTransaction,snapshot=lockedSnapshot01554,newId=()=>`orderdraft_${randomUUID().replaceAll('-','')}`}={}){
   if(!scope?.storeId||!scope?.userId||!scope?.workspaceId||!scope?.accountId)throw fail('NP_DRAFT_SCOPE_REQUIRED_01554',403);
@@ -67,7 +67,7 @@ export async function createCheckoutDraft01554(scope,input,{preflight=checkoutPr
   if(!verified.preflightPassed||!ctx||!Array.isArray(ctx.plan?.packages)||!Array.isArray(ctx.cart?.items)||!ctx.cartFingerprint||!ctx.packingFingerprint||verified.canPlaceOrder!==false)throw fail('NP_DRAFT_PREFLIGHT_REQUIRED_01554');
   const subtotalCents=toCents(verified.subtotal),shippingCents=toCents(verified.shippingCost),totalCents=toCents(verified.estimatedTotal),weightGrams=Math.round(verified.weightKg*1000);
   if(totalCents!==subtotalCents+shippingCents||!Number.isSafeInteger(weightGrams)||weightGrams<1)throw fail('NP_DRAFT_PREFLIGHT_REQUIRED_01554');
-  const draftPackages=ctx.plan.packages.map((pkg,i)=>({number:i+1,packageId:pkg.id,mainItemId:pkg.main.itemId,accessoryItemIds:(pkg.accessories||[]).map(a=>a.itemId),dimensionsCm:pkg.dimensions,weightGrams:Math.round(pkg.weightKg*1000)}));
+  const draftPackages=ctx.plan.packages.map((pkg,i)=>({number:i+1,packageId:pkg.id,mainItemId:pkg.main.itemId,mainUnitKey:pkg.main.unitKey,accessoryItemIds:(pkg.accessories||[]).map(a=>a.itemId),accessoryUnitKeys:(pkg.accessories||[]).map(a=>a.unitKey),dimensionsCm:pkg.dimensions,weightGrams:Math.round(pkg.weightKg*1000)}));
   return transaction(async db=>{
     const rows=await snapshot(db,scope,p,ctx);
     const id=newId();
