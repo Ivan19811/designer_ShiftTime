@@ -23,20 +23,34 @@ export function topicLabel(state,t,{qualified=true}={}){const f=folderRecord(sta
 export function legacyTopics(state={}){return uniqueTopics([...arr(state.settings?.[TOPICS_FIELD]),...arr(state.media).flatMap(m=>smartMedia(m[SMART_FIELD]).topics),...[...arr(state.products),...arr(state.variants)].flatMap(e=>arr(e.namedGalleries01696B1).flatMap(g=>smartFolders(g.folders).map(f=>f.topic)))].filter(t=>!isFolderToken(t)));}
 export function listTopics(state={},kind=''){return [...libraryAttributes(state).flatMap(a=>dictionaryFolders(state,a.id).map(v=>v.token)),...legacyTopics(state)];}
 export function matchesTopic(state,sm,topic){if(!topic)return true;if(topic.startsWith('@library:'))return sm.topics.some(t=>folderRecord(state,t)?.attribute.id===topic.slice(9));return sm.topics.some(t=>topicKey(t)===topicKey(topic));}
+// 01696C: texts share the immutable thematic dictionary, not the image files.
+export const TEXT_FIELD_C='textLibrary01696C';
+export function textLibraryC(state){return arr(state?.settings?.[TEXT_FIELD_C]);}
+function validateTextsC(state,records){
+ const fail=message=>{throw Object.assign(new Error(message),{statusCode:400});};
+ if(!Array.isArray(records)||records.length>2000)fail('До 2000 написів у магазині.');
+ const ids=new Set();return records.map(r=>{
+  if(!r||typeof r.id!=='string'||!/^text_[a-zA-Z0-9_-]{1,90}$/.test(r.id)||ids.has(r.id)||typeof r.title!=='string'||r.title.length>120||!r.title.trim()||typeof r.text!=='string'||!r.text.trim()||r.text.length>500||typeof r.active!=='boolean'||!folderAttributes(state).some(a=>a.id===r.libraryId)||!Array.isArray(r.topics)||r.topics.length>64||r.topics.some(t=>folderRecord(state,t)?.attribute.id!==r.libraryId))fail('Некоректний напис або тематика.');
+  ids.add(r.id);return {id:r.id,libraryId:r.libraryId,title:r.title.trim(),text:r.text.trim(),active:r.active,topics:[...new Set(r.topics)]};
+ });
+}
+
 export function folderUse(state,attributeId,valueId=''){
  const token=valueId?folderToken(attributeId,valueId):null, prefix='@folder:'+attributeId+'/';const matches=t=>token?t===token:String(t).startsWith(prefix);
  const photos=arr(state.media).filter(m=>smartMedia(m[SMART_FIELD]).topics.some(matches));
  const galleries=[...arr(state.products),...arr(state.variants)].flatMap(e=>arr(e.namedGalleries01696B1)).filter(g=>(!valueId&&g.folderAttributeId===attributeId)||smartFolders(g.folders).some(f=>matches(f.topic)));
- return {photos:photos.length,galleries:galleries.length,connected:!valueId&&arr(state.settings?.[LIBRARIES_FIELD]).includes(attributeId)};
+ const texts=textLibraryC(state).filter(r=>!valueId?r.libraryId===attributeId:arr(r.topics).some(matches)).length;
+ return {photos:photos.length,galleries:galleries.length,...(texts?{texts}:{}),connected:!valueId&&arr(state.settings?.[LIBRARIES_FIELD]).includes(attributeId)};
 }
 const conflict=msg=>{throw Object.assign(new Error(msg),{statusCode:409});};
-export function assertFolderRemoval(state,attributeId,valueId=''){const u=folderUse(state,attributeId,valueId);if(u.photos||u.galleries||u.connected)conflict(`Тематична папка використовується: фото ${u.photos}, галереї ${u.galleries}${u.connected?', бібліотека підключена':''}. Спочатку зніміть прив’язки.`);}
+export function assertFolderRemoval(state,attributeId,valueId=''){const u=folderUse(state,attributeId,valueId);if(u.photos||u.galleries||u.texts||u.connected)conflict(`Тематична папка використовується: фото ${u.photos}, галереї ${u.galleries}, написи ${u.texts||0}${u.connected?', бібліотека підключена':''}. Спочатку зніміть прив’язки.`);}
 export function assertFolderTransition(before,after){
  for(const a of folderAttributes(after)){
   const prev=arr(before.attributes).find(x=>x.id===a.id);if(prev&&prev.type!==FOLDER_TYPE&&(arr(before.variants).some(v=>Object.hasOwn(v.options||{},prev.key))||arr(before.products).some(p=>arr(p.configuration?.variantEngine01260?.attributeOrder).includes(prev.key))))conflict('Характеристика використовується у товарних варіаціях. Створіть окрему тематичну характеристику.');
  }
 
  for(const a of folderAttributes(before)){const next=arr(after.attributes).find(x=>x.id===a.id&&x.type===FOLDER_TYPE);if(!next){assertFolderRemoval(before,a.id);continue;}for(const v of dictionaryFolders(before,a.id)){if(!arr(after.attributeValues).some(x=>x.id===v.value.id&&x.attributeId===a.id))assertFolderRemoval(before,a.id,v.value.id);}}
+ if(after.settings?.[TEXT_FIELD_C]!==undefined)validateTextsC(after,after.settings[TEXT_FIELD_C]);
  const connected=arr(after.settings?.[LIBRARIES_FIELD]);if(connected.some(id=>!folderAttributes(after).some(a=>a.id===id)))conflict('Тематична бібліотека не існує.');
  for(const m of arr(after.media))for(const t of smartMedia(m[SMART_FIELD]).topics)if(isFolderToken(t)&&!folderRecord(after,t))conflict('Тематична папка зображення не існує.');
  for(const e of [...arr(after.products),...arr(after.variants)])for(const g of arr(e.namedGalleries01696B1)){if(g.folderAttributeId&&!folderAttributes(after).some(a=>a.id===g.folderAttributeId))conflict('Характеристика тематичної галереї не існує.');for(const f of smartFolders(g.folders))if(isFolderToken(f.topic)&&!folderRecord(after,f.topic))conflict('Тематична папка галереї не існує.');}
@@ -76,6 +90,7 @@ export function applySmartMediaCommand(state,input,now=new Date().toISOString())
  const fail=(message,statusCode=400)=>{throw Object.assign(new Error(message),{statusCode});};
  if(!input||input.mode!=='smart-media-01696B12'||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)fail('Некоректна операція медіатеки.');
  if(Number(state.revision)!==input.expectedRevision)fail('Медіатеку змінено в іншому вікні. Оновіть дані та повторіть.',409);
+ if(input.action==='save-text-library'){const records=validateTextsC(state,input.records);return {snapshot:{...state,settings:{...state.settings,[TEXT_FIELD_C]:records}},changed:records.length};}
  if(input.action==='delete-images'){
   if(!Array.isArray(input.ids)||!input.ids.length||input.ids.length>1000||input.ids.some(id=>typeof id!=='string'||!id)||input.confirmed!==true)fail('Потрібне підтвердження видалення зображень.');
   const ids=new Set(input.ids), selected=arr(state.media).filter(m=>ids.has(m.id));
@@ -92,7 +107,7 @@ export function applySmartMediaCommand(state,input,now=new Date().toISOString())
   return {snapshot:next,changed:ids.size};
  }
  if(input.action==='disconnect-library'){
-  const id=input.attributeId,u=folderUse(state,id);if(u.photos||u.galleries)fail('Бібліотека містить зображення або підключена до галереї.',409);
+  const id=input.attributeId,u=folderUse(state,id);if(u.photos||u.galleries||u.texts)fail('Бібліотека містить зображення або підключена до галереї.',409);
   return {snapshot:{...state,settings:{...state.settings,[LIBRARIES_FIELD]:arr(state.settings?.[LIBRARIES_FIELD]).filter(x=>x!==id)}},changed:1};
  }
  if(input.action==='connect-library'){
