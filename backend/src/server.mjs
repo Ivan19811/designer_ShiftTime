@@ -1,3 +1,4 @@
+import {graphicSketchRequestD3,MAX_DESIGN_BYTES} from './graphic-design-sketches-01696d3.mjs';
 import {loadAuthorizedStorageReferenceState01210,collectStorageReferences01210} from './storage-reference-resolvers-01210.mjs';
 import {startWebsiteSync01695A2} from './crm-website-sync-01695a2.mjs';
 import {publicShopCart01694A5} from './published-shop-cart-01694a5.mjs';
@@ -38,7 +39,7 @@ import {placeBuyerOrder01567,buyerOrderStatus01567} from './orders-buyer-checkou
 import {placeDirectCheckout01570,directCheckoutStatus01570} from './orders-direct-checkout-01570.mjs';
 import {renewOrderedShopCart01573} from './orders-direct-reorder-01573.mjs';
 import {provePublishedCart01551} from './shipping-public-cart-01551.mjs';
-import {pool} from './db.mjs';
+import {pool,withClient} from './db.mjs';
 import {createCrmPermissionEvents01690A} from './crm-permission-events-01690a.mjs';
 import {classifyProtectedAction01600} from './access-enforcement-core-01600.mjs';
 import {classifyTenantIsolationAction01605D} from './access-audit-core-01605d.mjs';
@@ -215,6 +216,14 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     }
     const output=await completePasswordReset01612A(input);
     return sendJson(res,200,{...output,requestId:rid},{'cache-control':'no-store','referrer-policy':'no-referrer'});
+  }
+  // 01696D3: personal sketches on the published site, isolated to its valid customer session.
+  if(p[2]==='public'&&p[3]==='site'&&p[4]==='sketches'){
+    if(!publishedTrafficIdentity)return sendJson(res,401,{error:'SKETCH_LOGIN_01696D3'},siteAccountHeaders01595);
+    const identity=await customerSession01595(publishedTrafficIdentity,String(req.headers['x-st-customer-session']||''),{updateSeen:false});
+    const input=req.method==='PUT'?await readJson(req,{limit:MAX_DESIGN_BYTES+4096}):undefined;
+    const output=await withClient(db=>graphicSketchRequestD3(db,{userId:identity.user.id,scopeKey:'site:'+publishedTrafficIdentity.siteId,method:req.method,parts:p.slice(5),input}));
+    return sendJson(res,200,output,siteAccountHeaders01595);
   }
   // 01595 · Customer sessions are NOT Builder/CRM sessions. Credentials live only on trusted Render.
   if(p[2]==='public'&&p[3]==='site'&&p[4]==='account'&&p.length===6){
@@ -468,6 +477,13 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const u=new URL(req.url,'http://localhost');try{const out=await completeGoogleSheetsOAuth01398({code:u.searchParams.get('code')||'',state:u.searchParams.get('state')||'',error:u.searchParams.get('error')||''});return sendGoogleOAuthPopup01398(res,{ok:true,code:'connected',targetOrigin:out.returnOrigin});}catch(e){return sendGoogleOAuthPopup01398(res,{ok:false,code:e?.code||e?.message||'oauth_failed',targetOrigin:e?.returnOrigin||''});}
   }
   const session=await authenticateRequest(req);
+  // Private Builder account, separate from merchant/catalog data.
+  if(p[2]==='auth'&&p[3]==='sketches'){
+    const input=req.method==='PUT'?await readJson(req,{limit:MAX_DESIGN_BYTES+4096}):undefined;
+    const output=await withClient(db=>graphicSketchRequestD3(db,{userId:session.userId,scopeKey:'builder',method:req.method,parts:p.slice(4),input}));
+    return sendJson(res,200,output,siteAccountHeaders01595);
+  }
+
   if(p[2]==='crm-data'&&p.length===4){
     res.setHeader('cache-control','private, no-store');
     if(p[3]==='events'&&req.method==='GET'){const storeId=String(req.headers['x-st-store-id']||''),origin=String(req.headers.origin||'');return crmPermissionEvents01690A.open(res,{session,storeId,authorize:()=>secureCrmData01684({session,storeId,origin,operation:'permissions',method:'GET'})});}
