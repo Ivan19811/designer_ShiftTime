@@ -112,6 +112,18 @@ async function moderationRecord01696B123(client,scope,id,lock=false,allowSketch=
  const {snapshot,revision}=q.rows[0],ctx=prepareModeration(snapshot,id,{allowSketch});
  const a=await client.query(`${ASSET_SELECT} WHERE id=$1 AND account_id=$2 AND workspace_id=$3 AND store_id=$4 AND status='ready'`+(lock?' FOR UPDATE':''),[ctx.assetId,scope.accountId,scope.workspaceId,scope.storeId]);const row=a.rows[0];if(!row||row.kind!=='image')throw moderationError('Хмарний файл недоступний.',404);return {...ctx,row,snapshot,revision:Number(revision)};
 }
+// 01696D8: scoped binary read for extraction, separate from destructive moderation.
+import {selectDrawingSourceD8,readDrawingBytesD8} from './media-drawing-source-01696d8.mjs';
+export async function readDrawingSource01696D8(scope,id){
+ const p=requireProvider();
+ const {ctx,row}=await withClient(async client=>{
+  const q=await client.query('SELECT snapshot FROM commerce_store_snapshots WHERE store_id=$1',[scope.storeId]);
+  const ctx=selectDrawingSourceD8(q.rows[0]?.snapshot,id);
+  const a=await client.query(`${ASSET_SELECT} WHERE id=$1 AND account_id=$2 AND workspace_id=$3 AND store_id=$4 AND status='ready'`,[ctx.assetId,scope.accountId,scope.workspaceId,scope.storeId]);
+  return {ctx,row:a.rows[0]};
+ });
+ return readDrawingBytesD8(ctx,row,scope,p,config.mediaMaxUploadBytes);
+}
 export async function readModerationSource01696B123(scope,id,info=false){const p=requireProvider(),ctx=await withClient(c=>moderationRecord01696B123(c,scope,id,false,info));const h=await p.headObject({key:ctx.row.objectKey});if(info)return {sizeBytes:h.sizeBytes,mimeType:h.mimeType,assetId:ctx.assetId};if(!/^image\/(jpeg|png|webp|avif|bmp)$/i.test(h.mimeType))throw moderationError('Формат не підтримує безпечне стиснення.',415);return {bytes:await p.readObject01696B123({key:ctx.row.objectKey,limit:Math.min(config.mediaMaxUploadBytes,32*1024*1024)}),mimeType:h.mimeType};}
 export async function replaceModerationSource01696B123(scope,id,input,bytes){
  const p=requireProvider(),dims=webpDimensions(bytes);if(bytes.length>2*1024*1024)throw moderationError('Новий WebP перевищує 2 МБ.',413);

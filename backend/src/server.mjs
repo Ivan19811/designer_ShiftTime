@@ -101,7 +101,7 @@ import {listAuthorizedInventory01077,listAuthorizedInventoryReservations01077,de
 import {listAuthorizedShippingProviders01078,listAuthorizedSellerDeliveries01078,updateAuthorizedSellerDelivery01078,simulateAuthorizedSellerDelivery01078} from './marketplace-shipping-service.mjs';
 import {getDeploymentStatus01080,sanitizeImportSource01080} from './deployment-service.mjs';
 import {importLocalOperationalBundle01080} from './deployment-local-import-service.mjs';
-import {getCloudMediaStorageInfo01081,listAuthorizedCloudMediaAssets01081,beginAuthorizedCloudMediaUpload01081,completeAuthorizedCloudMediaUpload01081,uploadAuthorizedCloudMediaBytes01108,deleteAuthorizedCloudMediaAsset01081,getPublicCloudMediaDelivery01081,resolveAuthorizedMediaTrafficSite01206,readModerationSource01696B123,replaceModerationSource01696B123} from './media-cloud-service.mjs';
+import {getCloudMediaStorageInfo01081,listAuthorizedCloudMediaAssets01081,beginAuthorizedCloudMediaUpload01081,completeAuthorizedCloudMediaUpload01081,uploadAuthorizedCloudMediaBytes01108,deleteAuthorizedCloudMediaAsset01081,getPublicCloudMediaDelivery01081,resolveAuthorizedMediaTrafficSite01206,readModerationSource01696B123,replaceModerationSource01696B123,readDrawingSource01696D8} from './media-cloud-service.mjs';
 import {fetchRemoteImage01396} from './media-remote-image-01396.mjs';
 import {listMarketplaceImportRollbacks01397,previewMarketplaceImportRollback01397,restoreMarketplaceImportRollback01397} from './marketplace-import-rollback-01397.mjs';
 import {getGoogleSheetsOAuthStatus01398,startGoogleSheetsOAuth01398,completeGoogleSheetsOAuth01398,readPrivateGoogleSheet01398,disconnectGoogleSheetsOAuth01398} from './google-sheets-oauth-01398.mjs';
@@ -1133,6 +1133,13 @@ async function route(req,res,rid=requestId(req)){applyCors(req,res,config.corsOr
     const mediaSiteId=verifiedSiteId||publishedSiteId;
     const mediaScope={...scope,actorUserId:session.userId,siteId:mediaSiteId};
     if(mediaSiteId){setTrafficScope01194(res,mediaScope);updateTrafficContext01201({siteId:mediaSiteId});}
+    if(req.method==='GET'&&p[3]==='drawing-source'&&p[4]&&p.length===5){
+      assertLegacyForUnmanaged01600(scope,protectedDecision01600,'read');
+      const out=await readDrawingSource01696D8(mediaScope,p[4]);
+      res.__stTrafficOutboundBytes01194=out.bytes.length;
+      res.writeHead(200,{'content-type':out.mimeType,'content-length':out.bytes.length,'cache-control':'private, no-store','x-content-type-options':'nosniff'});
+      return res.end(out.bytes);
+    }
     if(p[3]==='moderation'&&p[4]&&['GET','PUT'].includes(req.method)&&p.length===5){
       if(scope.role!=='owner')throw Object.assign(new Error('Модерація доступна лише власнику магазину.'),{statusCode:403});assertLegacyForUnmanaged01600(scope,protectedDecision01600,'admin');
       const u=new URL(req.url,'http://localhost');if(req.method==='GET'){const info=u.searchParams.get('info')==='1',out=await readModerationSource01696B123(mediaScope,p[4],info);if(info)return sendJson(res,200,out);res.writeHead(200,{'content-type':out.mimeType,'content-length':out.bytes.length,'cache-control':'no-store'});return res.end(out.bytes);}
